@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Alvorada</string>
+    <string name="app_tagline">Despertar progressivo e natural</string>
+
+    <string name="nav_alarms">Alarmes</string>
+    <string name="nav_sleep">Sono</string>
+    <string name="nav_insights">Descanso</string>
+    <string name="nav_settings">Ajustes</string>
+
+    <string name="next_alarm_title">Próximo Despertar</string>
+    <string name="no_active_alarm_title">Nenhum alarme ativo</string>
+    <string name="no_active_alarm_subtitle">Ative um alarme ou crie um novo para iniciar sua janela progressiva de 30 minutos.</string>
+    <string name="window_badge_format">Janela de %1$d min • %2$s → %3$s</string>
+    <string name="create_alarm_cd">Criar novo alarme</string>
+    <string name="test_wake_now">Simular despertar agora</string>
+    <string name="active_wake_banner_title">Janela de despertar em andamento</string>
+    <string name="active_wake_banner_cta">Abrir tela do alarme</string>
+
+    <string name="permission_notifications_title">Permissão de notificações</string>
+    <string name="permission_notifications_body">Necessária para exibir o alarme progressivo na tela bloqueada e na barra de status.</string>
+    <string name="permission_exact_alarm_title">Permitir alarmes exatos</string>
+    <string name="permission_exact_alarm_body">Garante que sua janela de 30 minutos comece exatamente no minuto planejado.</string>
+    <string name="action_allow">Permitir</string>
+    <string name="action_configure">Configurar</string>
+
+    <string name="editor_new_alarm">Novo Alarme</string>
+    <string name="editor_edit_alarm">Editar Alarme</string>
+    <string name="editor_target_time">Horário alvo para estar acordado</string>
+    <string name="editor_window_label">Janela progressiva</string>
+    <string name="editor_window_description">O som e a luz começam suavemente %1$d min antes (%2$s) e sobem aos poucos até %3$s.</string>
+    <string name="editor_label_hint">Nome do alarme (ex: Manhã leve, Trabalho)</string>
+    <string name="editor_days_label">Dias da semana</string>
+    <string name="editor_sound_label">Paisagem sonora</string>
+    <string name="editor_challenge_label">Confirmação de despertar completo</string>
+    <string name="editor_vibrate_label">Vibração gradual em pulsos</string>
+    <string name="editor_vibrate_subtitle">Começa leve na metade da janela para evitar sustos</string>
+    <string name="editor_max_volume_label">Volume máximo ao final da janela</string>
+    <string name="editor_save">Salvar Alarme</string>
+    <string name="editor_delete">Excluir Alarme</string>
+    <string name="editor_preview_sound">Ouvir prévia</string>
+    <string name="editor_stop_preview">Parar prévia</string>
+
+    <string name="sound_amanhecer">Amanhecer Harmônico</string>
+    <string name="sound_amanhecer_desc">Acordes suaves de piano e sinos quentes que crescem em camadas</string>
+    <string name="sound_brisa">Brisa Matinal</string>
+    <string name="sound_brisa_desc">Sopro natural contínuo com notas cristalinas esparsas</string>
+    <string name="sound_sino">Sino Tibetano</string>
+    <string name="sound_sino_desc">Ressonância profunda e meditativa em progressão gradual</string>
+    <string name="sound_sistema">Toque do Sistema</string>
+    <string name="sound_sistema_desc">Usa o toque padrão do aparelho com rampa de volume</string>
+
+    <string name="challenge_slide">Deslize + Respiração</string>
+    <string name="challenge_slide_desc">Deslize suave para confirmar que está consciente</string>
+    <string name="challenge_math">Conta Rápida</string>
+    <string name="challenge_math_desc">Resolva 2 contas simples para ativar o foco sem estresse</string>
+    <string name="challenge_motion">Movimento / Levantar</string>
+    <string name="challenge_motion_desc">Movimente o aparelho suavemente para provar que saiu da cama</string>
+
+    <string name="wake_phase_gentle">Fase 1 • Despertar Suave</string>
+    <string name="wake_phase_dawn">Fase 2 • Transição Luminosa</string>
+    <string name="wake_phase_full">Fase 3 • Despertar Pleno</string>
+    <string name="wake_snooze_gentle">Mais 5 min suaves</string>
+    <string name="wake_slide_prompt">Deslize para despertar por completo</string>
+    <string name="wake_math_prompt">Resolva para desligar o alarme (%1$d/%2$d)</string>
+    <string name="wake_motion_prompt">Agite ou caminhe suavemente com o celular</string>
+    <string name="wake_motion_fallback">Confirmar manualmente</string>
+    <string name="wake_preview_badge">MODO SIMULAÇÃO • 30 MIN EM ~45 SEG</string>
+    <string name="wake_checkin_title">Bom dia! Como você acordou?</string>
+    <string name="wake_checkin_subtitle">Registre seu nível de energia para acompanhar suas manhãs.</string>
+    <string name="wake_energy_energized">Energizado</string>
+    <string name="wake_energy_good">Descansado</string>
+    <string name="wake_energy_tired">Ainda cansado</string>
+    <string name="wake_checkin_skip">Fechar</string>
+
+    <string name="sleep_audit_title">Auditoria do Sono</string>
+    <string name="sleep_audit_subtitle">Análise acústica local e privada de roncos, movimentos e ruídos noturnos.</string>
+    <string name="sleep_audit_start">Iniciar auditoria do sono</string>
+    <string name="sleep_audit_stop">Encerrar e avaliar sono</string>
+    <string name="sleep_audit_mic_permission">Permitir acesso ao microfone para auditar os sons do sono localmente. Nenhum áudio é gravado em arquivo.</string>
+    <string name="sleep_audit_empty_title">Nenhuma noite auditada ainda</string>
+    <string name="sleep_audit_empty_body">Inicie a auditoria ao deitar para medir a estabilidade acústica do ambiente, roncos e agitação durante a noite.</string>
+
+    <string name="insights_title">Qualidade do Despertar</string>
+    <string name="insights_empty_title">Seus registros aparecerão aqui</string>
+    <string name="insights_empty_body">Ao completar um despertar progressivo pela manhã, você verá em qual minuto da janela acordou e como se sentiu.</string>
+    <string name="insights_avg_minute">Média na janela</string>
+    <string name="insights_avg_energy">Bem-estar matinal</string>
+    <string name="insights_total_wakes">Despertares completos</string>
+    <string name="insights_recent_title">Histórico recente</string>
+    <string name="insights_clear_history">Limpar histórico</string>
+
+    <string name="settings_title">Ajustes do Despertar</string>
+    <string name="settings_system_volume_title">Controle de Volume do Sistema</string>
+    <string name="settings_override_volume_label">Controlar volume do alarme do aparelho</string>
+    <string name="settings_override_volume_desc">Altera o volume real de alarme do Android de forma gradual durante a janela de 30 minutos.</string>
+    <string name="settings_restore_volume_label">Restaurar volume original ao encerrar</string>
+    <string name="settings_restore_volume_desc">Retorna o volume de alarme para o nível anterior assim que você acorda.</string>
+    <string name="settings_dnd_title">Acesso ao modo Não Perturbe</string>
+    <string name="settings_dnd_desc">Recomendado para permitir o ajuste automático de volume mesmo quando o aparelho estiver no silencioso noturno.</string>
+    <string name="settings_default_window">Janela padrão para novos alarmes</string>
+    <string name="settings_gentle_snooze">Duração da soneca suave</string>
+    <string name="settings_sleep_cycle_tip">Por que 30 minutos?</string>
+    <string name="settings_sleep_cycle_body">O ciclo leve do sono dura cerca de 20 a 30 minutos. Ao iniciar um som quase imperceptível 30 minutos antes e elevar o volume gradualmente, seu cérebro sai do sono profundo sem choque de adrenalina (inércia do sono).</string>
+    <string name="settings_demo_cta">Testar experiência de 30 min agora</string>
+</resources>

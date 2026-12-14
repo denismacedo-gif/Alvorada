@@ -1,0 +1,6 @@
+{
+  "name": "Alvorada",
+  "description": "Despertador progressivo com janela de 30 minutos para acordar de forma natural e sem cansaço.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

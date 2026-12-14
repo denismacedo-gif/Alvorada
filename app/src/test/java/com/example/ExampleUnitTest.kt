@@ -1,0 +1,154 @@
+package com.example
+
+import com.example.alarm.PairedWatchDevice
+import com.example.alarm.ProgressiveVolumeCurve
+import com.example.alarm.SmartwatchBridge
+import com.example.alarm.SmartwatchStatus
+import com.example.alarm.SystemReliabilityStatus
+import com.example.alarm.WakePhase
+import com.example.alarm.WatchAvailability
+import com.example.data.AlarmEntity
+import com.example.data.DayMask
+import com.example.sleep.SleepSoundAnalyzer
+import com.example.sleep.SleepSoundCategory
+import java.util.Calendar
+import kotlin.math.PI
+import kotlin.math.sin
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ExampleUnitTest {
+
+    @Test
+    fun `progressive volume curve ramps smoothly from soft floor to max`() {
+        val vStart = ProgressiveVolumeCurve.computeVolumeFraction(0f, 100)
+        val vMid = ProgressiveVolumeCurve.computeVolumeFraction(0.5f, 100)
+        val vEnd = ProgressiveVolumeCurve.computeVolumeFraction(1f, 100)
+
+        assertTrue("Start volume should be whisper-soft", vStart in 0.03f..0.06f)
+        assertTrue("Mid volume should rise gradually", vMid in 0.25f..0.45f)
+        assertEquals(1.0f, vEnd, 0.001f)
+
+        assertEquals(WakePhase.GENTLE_START, ProgressiveVolumeCurve.computePhase(0.1f))
+        assertEquals(WakePhase.DAWN_TRANSITION, ProgressiveVolumeCurve.computePhase(0.5f))
+        assertEquals(WakePhase.FULL_AWAKENING, ProgressiveVolumeCurve.computePhase(0.85f))
+    }
+
+    @Test
+    fun `30-minute window starts 30 minutes before target time`() {
+        val now = Calendar.getInstance().apply {
+            set(2026, Calendar.MARCH, 10, 5, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val alarm = AlarmEntity(
+            targetHour = 7,
+            targetMinute = 0,
+            label = "Teste",
+            repeatDaysBitmask = DayMask.EVERY_DAY,
+            windowMinutes = 30
+        )
+
+        val trigger = ProgressiveVolumeCurve.computeNextTrigger(alarm, now)
+        val expectedStart = Calendar.getInstance().apply {
+            set(2026, Calendar.MARCH, 10, 6, 30, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        assertEquals(expectedStart, trigger.triggerAtMillis)
+        assertEquals(0L, trigger.initialElapsedMillis)
+    }
+
+    @Test
+    fun `sleep sound analyzer detects low-frequency snore frames and scores quality`() {
+        assertEquals(
+            SleepSoundCategory.RONCO,
+            SleepSoundAnalyzer.classifyAcousticFeatures(peakDb = 62f, lowBandRatio = 0.72f, zcr = 0.08f)
+        )
+        assertEquals(
+            SleepSoundCategory.MOVIMENTO,
+            SleepSoundAnalyzer.classifyAcousticFeatures(peakDb = 58f, lowBandRatio = 0.30f, zcr = 0.28f)
+        )
+        assertEquals(
+            SleepSoundCategory.RUIDO_AMBIENTE,
+            SleepSoundAnalyzer.classifyAcousticFeatures(peakDb = 82f, lowBandRatio = 0.45f, zcr = 0.14f)
+        )
+
+        // Feed real synthetic 180 Hz PCM burst (simulating snore) followed by silence
+        val analyzer = SleepSoundAnalyzer(sampleRate = 16000)
+        val snoreFrame = ShortArray(2048) { i ->
+            (sin(2.0 * PI * 180.0 * i / 16000.0) * 6000.0).toInt().toShort()
+        }
+        val quietFrame = ShortArray(2048) { 10 }
+
+        analyzer.analyzeFrame(quietFrame, quietFrame.size, 1000L)
+        analyzer.analyzeFrame(snoreFrame, snoreFrame.size, 1200L)
+        analyzer.analyzeFrame(snoreFrame, snoreFrame.size, 1400L)
+        val (_, detected) = analyzer.analyzeFrame(quietFrame, quietFrame.size, 3000L)
+
+        assertNotNull("Analyzer should emit event after snore burst ends", detected)
+        assertEquals(SleepSoundCategory.RONCO, detected?.category)
+
+        val goodEval = SleepSoundAnalyzer.evaluateSleepQuality(
+            durationSeconds = 7 * 3600L,
+            quietRatio = 0.96f,
+            snoreCount = 2,
+            movementCount = 4,
+            noiseCount = 0
+        )
+        val poorEval = SleepSoundAnalyzer.evaluateSleepQuality(
+            durationSeconds = 5 * 3600L,
+            quietRatio = 0.48f,
+            snoreCount = 40,
+            movementCount = 30,
+            noiseCount = 25
+        )
+        assertTrue("Good sleep should score >= 85", goodEval.score >= 85)
+        assertTrue("Poor sleep should score lower than good sleep", poorEval.score < goodEval.score)
+    }
+
+    @Test
+    fun `smartwatch bridge recognizes watches and gates vibration when unavailable`() {
+        assertTrue(SmartwatchBridge.looksLikeSmartwatchName("Galaxy Watch6"))
+        assertTrue(SmartwatchBridge.looksLikeSmartwatchName("Garmin Forerunner 265"))
+        assertTrue(SmartwatchBridge.looksLikeSmartwatchName("Amazfit GTR 4"))
+        assertTrue(SmartwatchBridge.looksLikeSmartwatchName("Mi Smart Band 8"))
+        assertTrue(SmartwatchBridge.looksLikeSmartwatchName("Pixel Watch 2"))
+        assertFalse(SmartwatchBridge.looksLikeSmartwatchName("JBL Flip 6"))
+        assertFalse(SmartwatchBridge.looksLikeSmartwatchName("Som do Carro"))
+
+        val ready = SmartwatchStatus(
+            availability = WatchAvailability.READY,
+            activeWatch = PairedWatchDevice("Galaxy Watch6", "AA:BB:CC:DD:EE:FF", isConnected = true, isWearableClass = true)
+        )
+        val btOff = SmartwatchStatus(
+            availability = WatchAvailability.BLUETOOTH_OFF,
+            activeWatch = PairedWatchDevice("Galaxy Watch6", "AA:BB:CC:DD:EE:FF", isConnected = false, isWearableClass = true)
+        )
+        val noWatch = SmartwatchStatus(availability = WatchAvailability.NO_WATCH_PAIRED, activeWatch = null)
+
+        assertTrue(ready.canSendVibration)
+        assertFalse(btOff.canSendVibration)
+        assertFalse(noWatch.canSendVibration)
+    }
+
+    @Test
+    fun `system reliability status requires notifications, exact alarms, battery exemption, and full-screen intent`() {
+        val allOk = SystemReliabilityStatus(
+            notificationsGranted = true,
+            exactAlarmsGranted = true,
+            batteryOptimizationIgnored = true,
+            fullScreenIntentGranted = true
+        )
+        assertTrue(allOk.allCriticalAlarmChecksOk)
+
+        val missingFullScreen = allOk.copy(fullScreenIntentGranted = false)
+        assertFalse(missingFullScreen.allCriticalAlarmChecksOk)
+
+        val missingExact = allOk.copy(exactAlarmsGranted = false)
+        assertFalse(missingExact.allCriticalAlarmChecksOk)
+    }
+}
