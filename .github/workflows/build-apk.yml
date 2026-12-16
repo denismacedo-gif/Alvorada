@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-apk:
@@ -25,14 +25,9 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Prepare signing keystore and env
+      - name: Prepare local build configuration
         run: |
-          if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          fi
-          if [ ! -f .env ]; then
-            touch .env
-          fi
+          touch .env
           chmod +x gradlew
 
       - name: Build Debug APK
@@ -44,16 +39,3 @@ jobs:
           name: Alvorada-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
-
-      - name: Publish APK to GitHub Releases
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Alvorada-debug.apk
-          if gh release view latest-apk >/dev/null 2>&1; then
-            gh release upload latest-apk Alvorada-debug.apk --clobber
-          else
-            gh release create latest-apk Alvorada-debug.apk \
-              --title "Alvorada APK (Última Versão)" \
-              --notes "APK compilado automaticamente para instalação no Android."
-          fi
