@@ -27,12 +27,15 @@ import com.example.wake.WakeUpActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ProgressiveAlarmService : Service() {
 
@@ -45,9 +48,11 @@ class ProgressiveAlarmService : Service() {
     private var lastVibrationTickMs: Long = 0L
     private var lastWatchPulseTickMs: Long = 0L
     private var currentIsPreview: Boolean = false
+    private val isStopping = AtomicBoolean(false)
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         tonePlayer = ProgressiveTonePlayer(applicationContext)
         systemVolumeController = SystemVolumeController(applicationContext)
         smartwatchBridge = SmartwatchBridge(applicationContext)
@@ -71,10 +76,11 @@ class ProgressiveAlarmService : Service() {
             }
 
             ACTION_START_PREVIEW, ACTION_START_ALARM, null -> {
+                isStopping.set(false)
                 val alarmId = intent?.getLongExtra(AlarmScheduler.EXTRA_ALARM_ID, -1L) ?: -1L
                 val isPreview = intent?.action == ACTION_START_PREVIEW
                 currentIsPreview = isPreview
-                val initialElapsedMs = intent?.getLongExtra(AlarmScheduler.EXTRA_INITIAL_ELAPSED_MS, 0L) ?: 0L
+                val initialElapsedMs = intent?.getLongExtra(AlarmScheduler.EXTRA_INITIAL_ELAPSED_MS, -1L) ?: -1L
                 val isSnoozeResume = intent?.getBooleanExtra(AlarmScheduler.EXTRA_IS_SNOOZE_RESUME, false) ?: false
 
                 val fallbackHour = intent?.getIntExtra(EXTRA_TARGET_HOUR, 7) ?: 7
@@ -85,7 +91,7 @@ class ProgressiveAlarmService : Service() {
                     ?: SoundProfile.AMANHECER_HARMONICO.name
                 val fallbackChallenge = intent?.getStringExtra(EXTRA_CHALLENGE_TYPE)
                     ?: WakeChallengeType.DESLIZAR.name
-                val fallbackMaxVol = intent?.getIntExtra(EXTRA_MAX_VOLUME, 95) ?: 95
+                val fallbackMaxVol = intent?.getIntExtra(EXTRA_MAX_VOLUME, 100) ?: 100
                 val fallbackVibrate = intent?.getBooleanExtra(EXTRA_VIBRATE, true) ?: true
 
                 val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -98,7 +104,7 @@ class ProgressiveAlarmService : Service() {
                     NOTIFICATION_ID,
                     buildWakeNotification(
                         label = fallbackLabel,
-                        volumePercent = 4,
+                        statusLine = "Despertar progressivo iniciando...",
                         isPreview = isPreview
                     ),
                     fgType
@@ -122,10 +128,27 @@ class ProgressiveAlarmService : Service() {
                         challengeTypeName = fallbackChallenge
                     )
 
-                    val effectiveInitialElapsed = if (isSnoozeResume) {
-                        (alarm.windowMinutes * 60_000L * 0.55f).toLong()
+                    val baseStepped = ProgressiveVolumeCurve.computeSteppedState(
+                        elapsedMillis = 0L,
+                        windowMinutes = alarm.windowMinutes,
+                        maxVolumePercent = alarm.maxVolumePercent
+                    )
+                    val rawStartElapsed = when {
+                        isSnoozeResume && initialElapsedMs >= 0L -> initialElapsedMs
+                        isSnoozeResume -> baseStepped.strideMillis
+                        initialElapsedMs >= 0L -> initialElapsedMs
+                        else -> 0L
+                    }
+                    val startCheck = ProgressiveVolumeCurve.computeSteppedState(
+                        elapsedMillis = rawStartElapsed,
+                        windowMinutes = alarm.windowMinutes,
+                        maxVolumePercent = alarm.maxVolumePercent
+                    )
+                    // Always begin on an active 1-minute ring (align to cycle start if opened mid-pause)
+                    val effectiveInitialElapsed = if (startCheck.isRinging) {
+                        rawStartElapsed
                     } else {
-                        initialElapsedMs
+                        (rawStartElapsed / startCheck.strideMillis) * startCheck.strideMillis
                     }
 
                     beginProgressiveRamp(
@@ -143,7 +166,7 @@ class ProgressiveAlarmService : Service() {
                 }
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun beginProgressiveRamp(
@@ -161,59 +184,94 @@ class ProgressiveAlarmService : Service() {
 
         systemVolumeController.captureOriginalVolume()
 
-        val startProgress = ProgressiveVolumeCurve.computeProgress(initialElapsedMs, windowMillis)
-        val startVol = ProgressiveVolumeCurve.computeVolumeFraction(startProgress, alarm.maxVolumePercent)
-        val initialApplied = systemVolumeController.applyProgressiveVolume(
-            desiredFraction = startVol,
-            maxVolumePercent = alarm.maxVolumePercent,
-            allowSystemVolumeOverride = overrideSystemVolume
-        )
-
-        tonePlayer.start(alarm.soundProfile, initialApplied.dspGain)
-
         val startedRealtimeMs = SystemClock.elapsedRealtime()
         lastVibrationTickMs = 0L
         lastWatchPulseTickMs = 0L
-        var lastNotifiedPercent = -1
+        var wasRinging: Boolean? = null
+        var lastStageIndex = -1
+        var lastNotificationKey = ""
         var watchVibratedName: String? = null
+        var currentApplied = systemVolumeController.applyProgressiveVolume(
+            desiredFraction = 0.18f,
+            maxVolumePercent = alarm.maxVolumePercent,
+            allowSystemVolumeOverride = overrideSystemVolume
+        )
 
         rampJob = serviceScope.launch {
             while (isActive) {
                 val wallElapsed = (SystemClock.elapsedRealtime() - startedRealtimeMs).coerceAtLeast(0L)
                 val effectiveElapsed = initialElapsedMs + (wallElapsed * speedMultiplier).toLong()
                 val progress = ProgressiveVolumeCurve.computeProgress(effectiveElapsed, windowMillis)
-                val volumeFraction = ProgressiveVolumeCurve.computeVolumeFraction(progress, alarm.maxVolumePercent)
-                val phase = ProgressiveVolumeCurve.computePhase(progress)
-
-                val applied = systemVolumeController.applyProgressiveVolume(
-                    desiredFraction = volumeFraction,
-                    maxVolumePercent = alarm.maxVolumePercent,
-                    allowSystemVolumeOverride = overrideSystemVolume
+                val stepped = ProgressiveVolumeCurve.computeSteppedState(
+                    elapsedMillis = effectiveElapsed,
+                    windowMinutes = alarm.windowMinutes,
+                    maxVolumePercent = alarm.maxVolumePercent
                 )
+                val phase = ProgressiveVolumeCurve.computePhase(progress)
+                val stageProgress = if (stepped.totalStages > 1) {
+                    stepped.stageIndex.toFloat() / (stepped.totalStages - 1).toFloat()
+                } else {
+                    1f
+                }
 
-                tonePlayer.updateProgress(applied.dspGain, progress)
+                if (stepped.isRinging && (wasRinging != true || stepped.stageIndex != lastStageIndex)) {
+                    val resumedAfterPause = (wasRinging == false)
+                    wasRinging = true
+                    lastStageIndex = stepped.stageIndex
+                    currentApplied = systemVolumeController.applyProgressiveVolume(
+                        desiredFraction = stepped.volumeFraction,
+                        maxVolumePercent = alarm.maxVolumePercent,
+                        allowSystemVolumeOverride = overrideSystemVolume
+                    )
+                    tonePlayer.start(alarm.soundProfile, currentApplied.dspGain)
+                    tonePlayer.updateProgress(currentApplied.dspGain, stageProgress)
+                    lastVibrationTickMs = 0L
+                    lastWatchPulseTickMs = 0L
+                    if (resumedAfterPause && !isPreview) {
+                        launchWakeActivity()
+                    }
+                } else if (!stepped.isRinging && wasRinging != false) {
+                    wasRinging = false
+                    tonePlayer.stop()
+                    cancelVibration()
+                    smartwatchBridge.stopWatchVibration()
+                }
 
-                // Smartwatch vibration pulses only when possible & enabled
-                val watchThreshold = if (isPreview) 0.25f else 0.34f
-                if (smartwatchSyncEnabled && alarm.vibrateEnabled && progress >= watchThreshold) {
+                // Only pulse watch and phone vibrator during an active 1-minute ring burst
+                if (stepped.isRinging && smartwatchSyncEnabled && alarm.vibrateEnabled) {
                     val watchIntervalMs = when {
-                        isPreview -> 6000L
-                        progress >= 0.68f -> 5000L
-                        else -> 10_000L
+                        isPreview -> 5000L
+                        stepped.stageIndex >= stepped.totalStages - 2 -> 6000L
+                        else -> 12_000L
                     }
                     val nowWatch = SystemClock.elapsedRealtime()
                     if (lastWatchPulseTickMs == 0L || nowWatch - lastWatchPulseTickMs >= watchIntervalMs) {
                         lastWatchPulseTickMs = nowWatch
-                        val sentWatch = smartwatchBridge.sendVibrationPulse(
-                            phase = phase,
-                            alarmLabel = alarm.label.ifBlank { "Alvorada" },
-                            preferredAddress = preferredWatchAddress
-                        )
-                        if (sentWatch != null) {
-                            watchVibratedName = sentWatch
+                        serviceScope.launch {
+                            val sentWatch = smartwatchBridge.sendVibrationPulse(
+                                phase = phase,
+                                alarmLabel = alarm.label.ifBlank { "Alvorada" },
+                                preferredAddress = preferredWatchAddress
+                            )
+                            if (sentWatch != null) {
+                                watchVibratedName = sentWatch
+                            }
                         }
                     }
                 }
+
+                if (stepped.isRinging && alarm.vibrateEnabled && (stepped.stageIndex >= 1 || isPreview)) {
+                    val intervalMs = if (stepped.stageIndex >= stepped.totalStages - 1) 2500L else 6000L
+                    val now = SystemClock.elapsedRealtime()
+                    if (lastVibrationTickMs == 0L || now - lastVibrationTickMs >= intervalMs) {
+                        lastVibrationTickMs = now
+                        pulseVibration(strong = stepped.stageIndex >= stepped.totalStages - 1)
+                    }
+                }
+
+                val remainingSec = ((stepped.phaseRemainingMillis + 999L) / 1000L).toInt().coerceAtLeast(0)
+                val nextStagePct = (stepped.nextStageVolumeFraction * 100f).toInt().coerceIn(1, 100)
+                val nextStageElapsed = ((effectiveElapsed / stepped.strideMillis) + 1L) * stepped.strideMillis
 
                 val state = ActiveWakeState(
                     alarmId = alarm.id,
@@ -227,38 +285,42 @@ class ProgressiveAlarmService : Service() {
                     elapsedMillis = effectiveElapsed,
                     windowMillis = windowMillis,
                     progress = progress,
-                    volumeFraction = volumeFraction,
-                    systemVolumeStep = applied.systemStep,
-                    systemVolumeMaxStep = applied.systemMaxStep,
-                    systemVolumeAdjusted = applied.adjustedSystem,
+                    volumeFraction = stepped.volumeFraction,
+                    systemVolumeStep = currentApplied.systemStep,
+                    systemVolumeMaxStep = currentApplied.systemMaxStep,
+                    systemVolumeAdjusted = currentApplied.adjustedSystem,
                     watchVibratedName = watchVibratedName,
                     phase = phase,
-                    isPreview = isPreview
+                    isPreview = isPreview,
+                    gentleSnoozeMinutes = stepped.pauseMinutes,
+                    isRinging = stepped.isRinging,
+                    currentStage = stepped.stageIndex + 1,
+                    totalStages = stepped.totalStages,
+                    autoPauseMinutes = stepped.pauseMinutes,
+                    phaseRemainingSeconds = remainingSec,
+                    nextStageVolumePercent = nextStagePct,
+                    nextStageElapsedMillis = nextStageElapsed
                 )
                 AlarmStateBus.update(state)
 
-                val currentPct = state.currentVolumePercent
-                if (kotlin.math.abs(currentPct - lastNotifiedPercent) >= 5) {
-                    lastNotifiedPercent = currentPct
+                val notifKey = "${stepped.isRinging}-${stepped.stageIndex}-${remainingSec / 15}"
+                if (notifKey != lastNotificationKey) {
+                    lastNotificationKey = notifKey
+                    val statusLine = if (stepped.isRinging) {
+                        "Etapa ${state.currentStage}/${state.totalStages} • Volume ${state.currentVolumePercent}% por 1 min"
+                    } else {
+                        "Pausa de ${state.autoPauseMinutes} min • Próximo toque: ${state.nextStageVolumePercent}%"
+                    }
                     val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                     runCatching {
                         nm?.notify(
                             NOTIFICATION_ID,
                             buildWakeNotification(
                                 label = state.label,
-                                volumePercent = currentPct,
+                                statusLine = statusLine,
                                 isPreview = isPreview
                             )
                         )
-                    }
-                }
-
-                if (alarm.vibrateEnabled && progress >= 0.45f) {
-                    val intervalMs = if (progress >= 0.80f) 2500L else 6000L
-                    val now = SystemClock.elapsedRealtime()
-                    if (now - lastVibrationTickMs >= intervalMs) {
-                        lastVibrationTickMs = now
-                        pulseVibration(strong = progress >= 0.80f)
                     }
                 }
 
@@ -268,34 +330,48 @@ class ProgressiveAlarmService : Service() {
     }
 
     private fun stopRingingAndFinish(alarmId: Long, isPreview: Boolean, isSnooze: Boolean) {
+        if (!isStopping.compareAndSet(false, true)) return
+        val wakeSnapshot = AlarmStateBus.activeWakeState.value
         rampJob?.cancel()
+        rampJob = null
         tonePlayer.stop()
         cancelVibration()
         smartwatchBridge.release()
         AlarmStateBus.update(null)
 
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        runCatching {
+            nm?.cancel(NOTIFICATION_ID)
+            nm?.cancel(AlarmReceiver.FALLBACK_NOTIFICATION_ID)
+        }
+
         serviceScope.launch {
-            val app = application as AlvoradaApplication
-            val prefs = app.container.preferencesRepository.preferences.first()
+            withContext(NonCancellable) {
+                val app = application as AlvoradaApplication
+                val prefs = app.container.preferencesRepository.preferences.first()
 
-            if (isPreview || prefs.restoreSystemVolumeAfterWake) {
-                systemVolumeController.restoreOriginalVolume()
-            } else {
-                systemVolumeController.clearCapturedVolume()
-            }
-
-            if (!isPreview && alarmId > 0L) {
-                app.container.alarmScheduler.cancelBackupOnly(alarmId)
-                if (isSnooze) {
-                    app.container.alarmScheduler.scheduleGentleSnooze(
-                        alarmId = alarmId,
-                        snoozeMinutes = prefs.gentleSnoozeMinutes
-                    )
+                if (isPreview || prefs.restoreSystemVolumeAfterWake) {
+                    systemVolumeController.restoreOriginalVolume()
                 } else {
-                    app.container.alarmRepository.disableIfOneShot(alarmId)
+                    systemVolumeController.clearCapturedVolume()
                 }
+
+                if (!isPreview && alarmId > 0L) {
+                    app.container.alarmScheduler.cancelAlarm(alarmId)
+                    if (isSnooze) {
+                        val snoozeMins = wakeSnapshot?.autoPauseMinutes ?: prefs.gentleSnoozeMinutes
+                        val resumeElapsed = wakeSnapshot?.nextStageElapsedMillis ?: -1L
+                        app.container.alarmScheduler.scheduleGentleSnooze(
+                            alarmId = alarmId,
+                            snoozeMinutes = snoozeMins,
+                            resumeElapsedMillis = resumeElapsed
+                        )
+                    } else {
+                        app.container.alarmRepository.disableIfOneShot(alarmId)
+                    }
+                }
+                releaseWakeLock()
             }
-            releaseWakeLock()
             ServiceCompat.stopForeground(this@ProgressiveAlarmService, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -386,7 +462,7 @@ class ProgressiveAlarmService : Service() {
 
     private fun buildWakeNotification(
         label: String,
-        volumePercent: Int,
+        statusLine: String,
         isPreview: Boolean
     ): Notification {
         val fullScreenIntent = Intent(this, WakeUpActivity::class.java).apply {
@@ -400,12 +476,11 @@ class ProgressiveAlarmService : Service() {
         )
 
         val title = if (isPreview) "Simulação: $label" else label
-        val text = "Despertar progressivo em andamento • Volume $volumePercent%"
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
-            .setContentText(text)
+            .setContentText(statusLine)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setOngoing(true)
@@ -417,6 +492,9 @@ class ProgressiveAlarmService : Service() {
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         rampJob?.cancel()
         tonePlayer.stop()
         cancelVibration()
@@ -435,6 +513,9 @@ class ProgressiveAlarmService : Service() {
     companion object {
         const val CHANNEL_ID = "alvorada_wake_channel"
         const val NOTIFICATION_ID = 707
+
+        @Volatile
+        private var activeInstance: ProgressiveAlarmService? = null
 
         const val ACTION_START_ALARM = "com.example.alarm.ACTION_START_ALARM"
         const val ACTION_START_PREVIEW = "com.example.alarm.ACTION_START_PREVIEW"
@@ -468,6 +549,14 @@ class ProgressiveAlarmService : Service() {
         }
 
         fun stopWake(context: Context, alarmId: Long, isPreview: Boolean) {
+            val active = activeInstance
+            if (active != null) {
+                active.stopRingingAndFinish(alarmId = alarmId, isPreview = isPreview, isSnooze = false)
+                return
+            }
+            if (AlarmStateBus.activeWakeState.value == null) {
+                return
+            }
             val intent = Intent(context, ProgressiveAlarmService::class.java).apply {
                 action = ACTION_STOP_WAKE
                 putExtra(AlarmScheduler.EXTRA_ALARM_ID, alarmId)
@@ -483,6 +572,11 @@ class ProgressiveAlarmService : Service() {
         }
 
         fun gentleSnooze(context: Context, alarmId: Long, isPreview: Boolean) {
+            val active = activeInstance
+            if (active != null) {
+                active.stopRingingAndFinish(alarmId = alarmId, isPreview = isPreview, isSnooze = true)
+                return
+            }
             val intent = Intent(context, ProgressiveAlarmService::class.java).apply {
                 action = ACTION_GENTLE_SNOOZE
                 putExtra(AlarmScheduler.EXTRA_ALARM_ID, alarmId)

@@ -28,7 +28,7 @@
     <string name="editor_edit_alarm">Editar Alarme</string>
     <string name="editor_target_time">Horário alvo para estar acordado</string>
     <string name="editor_window_label">Janela progressiva</string>
-    <string name="editor_window_description">O som e a luz começam suavemente %1$d min antes (%2$s) e sobem aos poucos até %3$s.</string>
+    <string name="editor_window_description">Começa em %2$s (janela de %1$d min até %3$s): toca 1 min no mesmo volume e aguarda %4$d min entre toques até atingir %5$d%%.</string>
     <string name="editor_label_hint">Nome do alarme (ex: Manhã leve, Trabalho)</string>
     <string name="editor_days_label">Dias da semana</string>
     <string name="editor_sound_label">Paisagem sonora</string>
@@ -43,15 +43,15 @@
 
     <string name="sound_amanhecer">Amanhecer Harmônico</string>
     <string name="sound_amanhecer_desc">Acordes suaves de piano e sinos quentes que crescem em camadas</string>
-    <string name="sound_brisa">Brisa Matinal</string>
-    <string name="sound_brisa_desc">Sopro natural contínuo com notas cristalinas esparsas</string>
-    <string name="sound_sino">Sino Tibetano</string>
-    <string name="sound_sino_desc">Ressonância profunda e meditativa em progressão gradual</string>
+    <string name="sound_chuva">Chuva Torrencial</string>
+    <string name="sound_chuva_desc">Som contínuo de chuva intensa e gotas suaves em progressão gradual</string>
+    <string name="sound_passaros">Pássaros ao Amanhecer</string>
+    <string name="sound_passaros_desc">Vários pássaros cantando juntos em coro natural pela manhã</string>
     <string name="sound_sistema">Toque do Sistema</string>
     <string name="sound_sistema_desc">Usa o toque padrão do aparelho com rampa de volume</string>
 
-    <string name="challenge_slide">Deslize + Respiração</string>
-    <string name="challenge_slide_desc">Deslize suave para confirmar que está consciente</string>
+    <string name="challenge_slide">Botão discreto + Soneca ao deslizar</string>
+    <string name="challenge_slide_desc">Deslizar ativa a soneca suave; botão discreto no topo desliga o alarme</string>
     <string name="challenge_math">Conta Rápida</string>
     <string name="challenge_math_desc">Resolva 2 contas simples para ativar o foco sem estresse</string>
     <string name="challenge_motion">Movimento / Levantar</string>
@@ -60,8 +60,8 @@
     <string name="wake_phase_gentle">Fase 1 • Despertar Suave</string>
     <string name="wake_phase_dawn">Fase 2 • Transição Luminosa</string>
     <string name="wake_phase_full">Fase 3 • Despertar Pleno</string>
-    <string name="wake_snooze_gentle">Mais 5 min suaves</string>
-    <string name="wake_slide_prompt">Deslize para despertar por completo</string>
+    <string name="wake_dismiss_top">Desligar</string>
+    <string name="wake_slide_snooze_prompt">Deslize para soneca (+%1$d min)</string>
     <string name="wake_math_prompt">Resolva para desligar o alarme (%1$d/%2$d)</string>
     <string name="wake_motion_prompt">Agite ou caminhe suavemente com o celular</string>
     <string name="wake_motion_fallback">Confirmar manualmente</string>

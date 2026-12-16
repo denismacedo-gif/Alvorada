@@ -63,6 +63,7 @@ import com.example.alarm.AlarmVolumeInfo
 import com.example.alarm.SmartwatchStatus
 import com.example.alarm.SystemReliabilityStatus
 import com.example.alarm.WatchAvailability
+import com.example.alarm.WatchVibrationResult
 import com.example.data.UserPreferences
 import com.example.ui.theme.DawnAmber
 import com.example.ui.theme.DawnGold
@@ -84,9 +85,10 @@ fun SettingsScreen(
     smartwatchStatus: SmartwatchStatus,
     onToggleSmartwatchSync: (Boolean) -> Unit,
     onRequestBluetoothPermission: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
     onRefreshWatches: () -> Unit,
     onSelectPreferredWatch: (String, String) -> Unit,
-    onTestWatchVibration: ((Boolean) -> Unit) -> Unit,
+    onTestWatchVibration: ((WatchVibrationResult?) -> Unit) -> Unit,
     onSetSystemAlarmVolumeStep: (Int) -> Unit,
     onToggleOverrideSystemVolume: (Boolean) -> Unit,
     onToggleRestoreSystemVolume: (Boolean) -> Unit,
@@ -100,6 +102,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     var watchTestFeedback by remember { mutableStateOf<String?>(null) }
+    var watchTesting by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -191,8 +194,8 @@ fun SettingsScreen(
                                     "Nenhum smartwatch detectado no momento. Pareie seu relógio nas configurações do Android."
                                 WatchAvailability.READY -> {
                                     val w = smartwatchStatus.activeWatch!!
-                                    val conn = if (w.isConnected) "Conectado agora" else "Pareado (ponte pronta)"
-                                    "Ativo: ${w.name} • $conn"
+                                    val conn = if (w.isConnected) "Conectado (GATT ativo)" else "Pareado no Bluetooth"
+                                    "Alvo: ${w.name} • $conn"
                                 }
                             }
 
@@ -252,6 +255,22 @@ fun SettingsScreen(
                                 }
                             }
 
+                            if (!smartwatchStatus.hasNotificationPermission) {
+                                OutlinedButton(
+                                    onClick = onRequestNotificationPermission,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("grant_watch_notifications_button"),
+                                    border = BorderStroke(1.dp, DawnAmber)
+                                ) {
+                                    Text(
+                                        text = "Permitir notificações para ponte com o relógio",
+                                        color = DawnAmber
+                                    )
+                                }
+                            }
+
                             if (smartwatchStatus.availableWatches.isNotEmpty()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
@@ -277,7 +296,7 @@ fun SettingsScreen(
                                                 labelColor = MoonlitGray
                                             )
                                         )
-                                        smartwatchStatus.availableWatches.take(3).forEach { device ->
+                                        smartwatchStatus.availableWatches.take(10).forEach { device ->
                                             val selected = preferences.preferredWatchAddress == device.address
                                             FilterChip(
                                                 selected = selected,
@@ -298,15 +317,27 @@ fun SettingsScreen(
 
                             OutlinedButton(
                                 onClick = {
-                                    onTestWatchVibration { sent ->
-                                        watchTestFeedback = if (sent) {
-                                            "Comando de vibração enviado para ${smartwatchStatus.activeWatch?.name}!"
-                                        } else {
-                                            "Smartwatch indisponível no momento."
+                                    watchTesting = true
+                                    watchTestFeedback = "Tentando conexão BLE e ponte de notificação..."
+                                    onTestWatchVibration { result ->
+                                        watchTesting = false
+                                        watchTestFeedback = when {
+                                            result == null ->
+                                                "Smartwatch indisponível ou Bluetooth desconectado."
+                                            result.bleGattSent && result.notificationSent ->
+                                                "Vibração direta via Bluetooth LE + ponte de notificação enviadas para ${result.watchName}!"
+                                            result.bleGattSent ->
+                                                "Comando direto via Bluetooth LE enviado para ${result.watchName}!"
+                                            result.notificationSent ->
+                                                "Ponte de notificação enviada para ${result.watchName}. Este modelo não aceitou comando direto BLE (0x1802/0x1811); ative as notificações do Alvorada no app do relógio (Galaxy Wearable, Zepp, Mi Fitness, Garmin ou Wear OS) e teste com a tela do celular apagada."
+                                            !result.notificationsEnabled ->
+                                                "O relógio não respondeu ao BLE direto e as notificações do Alvorada estão bloqueadas. Libere as notificações acima."
+                                            else ->
+                                                "Não foi possível enviar vibração para ${result.watchName}. Verifique se ele está conectado no app do relógio."
                                         }
                                     }
                                 },
-                                enabled = smartwatchStatus.canSendVibration,
+                                enabled = smartwatchStatus.canSendVibration && !watchTesting,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
@@ -324,7 +355,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Testar vibração no relógio",
+                                    text = if (watchTesting) "Testando conexão com relógio..." else "Testar vibração no relógio",
                                     color = if (smartwatchStatus.canSendVibration) HorizonTeal else MoonlitGray
                                 )
                             }
@@ -332,10 +363,16 @@ fun SettingsScreen(
                             if (watchTestFeedback != null) {
                                 Text(
                                     text = watchTestFeedback!!,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = HorizonTeal
                                 )
                             }
+
+                            Text(
+                                text = "Dica: relógios como Galaxy Watch, Wear OS, Amazfit (Zepp), Xiaomi (Mi Fitness) e Garmin só vibram por ponte se o Alvorada estiver liberado nas notificações do app do relógio (e muitos silenciam alertas enquanto a tela do celular está ligada).",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MoonlitGray
+                            )
                         }
                     }
                 }

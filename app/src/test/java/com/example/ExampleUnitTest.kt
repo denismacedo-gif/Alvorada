@@ -117,6 +117,8 @@ class ExampleUnitTest {
         assertTrue(SmartwatchBridge.looksLikeSmartwatchName("Amazfit GTR 4"))
         assertTrue(SmartwatchBridge.looksLikeSmartwatchName("Mi Smart Band 8"))
         assertTrue(SmartwatchBridge.looksLikeSmartwatchName("Pixel Watch 2"))
+        assertTrue(SmartwatchBridge.looksLikeSmartwatchName("Fitbit Versa 4"))
+        assertTrue(SmartwatchBridge.looksLikeSmartwatchName("Haylou Solar Plus"))
         assertFalse(SmartwatchBridge.looksLikeSmartwatchName("JBL Flip 6"))
         assertFalse(SmartwatchBridge.looksLikeSmartwatchName("Som do Carro"))
 
@@ -133,6 +135,15 @@ class ExampleUnitTest {
         assertTrue(ready.canSendVibration)
         assertFalse(btOff.canSendVibration)
         assertFalse(noWatch.canSendVibration)
+
+        val result = com.example.alarm.WatchVibrationResult(
+            watchName = "Galaxy Watch6",
+            bleGattSent = false,
+            notificationSent = true,
+            bleAlertSupported = false,
+            notificationsEnabled = true
+        )
+        assertTrue(result.anySent)
     }
 
     @Test
@@ -150,5 +161,69 @@ class ExampleUnitTest {
 
         val missingExact = allOk.copy(exactAlarmsGranted = false)
         assertFalse(missingExact.allCriticalAlarmChecksOk)
+    }
+
+    @Test
+    fun `dismissing repeating alarm inside 30-min window schedules next day instead of re-triggering`() {
+        val nowInsideWindow = Calendar.getInstance().apply {
+            set(2026, Calendar.MARCH, 10, 6, 40, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val todayTargetMillis = Calendar.getInstance().apply {
+            set(2026, Calendar.MARCH, 10, 7, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val tomorrowWindowStartMillis = Calendar.getInstance().apply {
+            set(2026, Calendar.MARCH, 11, 6, 30, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val alarm = AlarmEntity(
+            id = 1L,
+            targetHour = 7,
+            targetMinute = 0,
+            label = "Trabalho",
+            repeatDaysBitmask = DayMask.EVERY_DAY,
+            windowMinutes = 30,
+            skipUntilMillis = todayTargetMillis + 60_000L
+        )
+
+        val nextTrigger = ProgressiveVolumeCurve.computeNextTrigger(alarm, nowInsideWindow)
+        assertEquals(tomorrowWindowStartMillis, nextTrigger.triggerAtMillis)
+        assertEquals(0L, nextTrigger.initialElapsedMillis)
+    }
+
+    @Test
+    fun `stepped wake rings 1 min at constant volume then pauses 3 to 6 min by window until 100 percent`() {
+        assertEquals(3, ProgressiveVolumeCurve.autoPauseMinutesForWindow(15))
+        assertEquals(4, ProgressiveVolumeCurve.autoPauseMinutesForWindow(20))
+        assertEquals(5, ProgressiveVolumeCurve.autoPauseMinutesForWindow(30))
+        assertEquals(6, ProgressiveVolumeCurve.autoPauseMinutesForWindow(45))
+
+        // 30-min window -> 5-min pause -> 6-min stride -> 6 stages (0, 6, 12, 18, 24, 30 min)
+        val startRing = ProgressiveVolumeCurve.computeSteppedState(0L, 30, 100)
+        val endOfMin0Ring = ProgressiveVolumeCurve.computeSteppedState(59_000L, 30, 100)
+        assertTrue(startRing.isRinging)
+        assertTrue(endOfMin0Ring.isRinging)
+        assertEquals(0, startRing.stageIndex)
+        assertEquals(startRing.volumeFraction, endOfMin0Ring.volumeFraction, 0.0001f)
+
+        // At 1:00..5:59 -> auto-pause (not ringing)
+        val midPause = ProgressiveVolumeCurve.computeSteppedState(180_000L, 30, 100)
+        assertFalse(midPause.isRinging)
+        assertEquals(5, midPause.pauseMinutes)
+
+        // At 6:00 -> Stage 2 starts ringing louder than Stage 1
+        val stage2Start = ProgressiveVolumeCurve.computeSteppedState(360_000L, 30, 100)
+        assertTrue(stage2Start.isRinging)
+        assertEquals(1, stage2Start.stageIndex)
+        assertTrue(stage2Start.volumeFraction > startRing.volumeFraction)
+
+        // At 30:00 -> Final stage reaches 100%
+        val finalStage = ProgressiveVolumeCurve.computeSteppedState(30 * 60_000L, 30, 100)
+        assertTrue(finalStage.isRinging)
+        assertEquals(1.0f, finalStage.volumeFraction, 0.0001f)
     }
 }

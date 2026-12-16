@@ -17,13 +17,14 @@ class AlarmRepository(
     suspend fun getAlarmById(id: Long): AlarmEntity? = alarmDao.getAlarmById(id)
 
     suspend fun saveAlarm(alarm: AlarmEntity): Long {
-        val savedId = if (alarm.id == 0L) {
-            alarmDao.insertAlarm(alarm)
+        val cleanAlarm = alarm.copy(skipUntilMillis = 0L)
+        val savedId = if (cleanAlarm.id == 0L) {
+            alarmDao.insertAlarm(cleanAlarm)
         } else {
-            alarmDao.updateAlarm(alarm)
-            alarm.id
+            alarmDao.updateAlarm(cleanAlarm)
+            cleanAlarm.id
         }
-        val savedAlarm = alarm.copy(id = savedId)
+        val savedAlarm = cleanAlarm.copy(id = savedId)
         if (savedAlarm.isEnabled) {
             alarmScheduler.scheduleAlarm(savedAlarm)
         } else {
@@ -33,7 +34,10 @@ class AlarmRepository(
     }
 
     suspend fun toggleAlarm(alarm: AlarmEntity, enabled: Boolean) {
-        val updated = alarm.copy(isEnabled = enabled)
+        val updated = alarm.copy(
+            isEnabled = enabled,
+            skipUntilMillis = if (enabled) 0L else alarm.skipUntilMillis
+        )
         alarmDao.updateAlarm(updated)
         if (enabled) {
             alarmScheduler.scheduleAlarm(updated)
@@ -56,10 +60,18 @@ class AlarmRepository(
     suspend fun disableIfOneShot(alarmId: Long) {
         val alarm = alarmDao.getAlarmById(alarmId) ?: return
         if (alarm.repeatDaysBitmask == 0) {
-            alarmDao.updateAlarm(alarm.copy(isEnabled = false))
+            alarmDao.updateAlarm(alarm.copy(isEnabled = false, skipUntilMillis = 0L))
             alarmScheduler.cancelAlarm(alarmId)
         } else {
-            alarmScheduler.scheduleAlarm(alarm)
+            val now = System.currentTimeMillis()
+            val currentTrigger = com.example.alarm.ProgressiveVolumeCurve.computeNextTrigger(
+                alarm = alarm.copy(skipUntilMillis = 0L),
+                nowMillis = now
+            )
+            val skipUntil = maxOf(currentTrigger.targetAtMillis, now) + 60_000L
+            val updated = alarm.copy(skipUntilMillis = skipUntil)
+            alarmDao.updateAlarm(updated)
+            alarmScheduler.scheduleAlarm(updated)
         }
     }
 

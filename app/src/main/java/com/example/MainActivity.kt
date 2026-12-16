@@ -148,6 +148,7 @@ private fun AlvoradaApp(viewModel: AlvoradaViewModel) {
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasNotificationPermission = granted
+        viewModel.refreshSystemPermissionsAndVolume()
     }
 
     val micLauncher = rememberLauncherForActivityResult(
@@ -412,6 +413,18 @@ private fun AlvoradaApp(viewModel: AlvoradaViewModel) {
                             onRequestBluetoothPermission = {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                     bluetoothLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                                }
+                            },
+                            onRequestNotificationPermission = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
+                                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    openSettingsSafely(
+                                        context,
+                                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                        }
+                                    )
                                 }
                             },
                             onRefreshWatches = { viewModel.refreshSystemPermissionsAndVolume() },

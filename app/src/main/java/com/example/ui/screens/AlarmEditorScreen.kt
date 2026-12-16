@@ -74,6 +74,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.alarm.ProgressiveVolumeCurve
 import com.example.data.AlarmEntity
 import com.example.data.DayMask
 import com.example.data.SoundProfile
@@ -131,7 +132,7 @@ fun AlarmEditorScreen(
         mutableStateOf(existingAlarm?.challengeType ?: WakeChallengeType.DESLIZAR)
     }
     var maxVolumePercent by remember(existingAlarm) {
-        mutableIntStateOf(existingAlarm?.maxVolumePercent ?: 95)
+        mutableIntStateOf(existingAlarm?.maxVolumePercent ?: 100)
     }
     var vibrateEnabled by remember(existingAlarm) {
         mutableStateOf(existingAlarm?.vibrateEnabled ?: true)
@@ -236,10 +237,12 @@ fun AlarmEditorScreen(
                                 )
                             )
 
+                            val pauseMins = ProgressiveVolumeCurve.autoPauseMinutesForWindow(windowMinutes)
                             ProgressiveCurveCanvas(
                                 windowStartLabel = previewAlarm.formattedWindowStartTime(),
                                 targetTimeLabel = previewAlarm.formattedTargetTime(),
-                                maxVolumePercent = maxVolumePercent
+                                maxVolumePercent = maxVolumePercent,
+                                windowMinutes = windowMinutes
                             )
 
                             Text(
@@ -247,7 +250,9 @@ fun AlarmEditorScreen(
                                     R.string.editor_window_description,
                                     windowMinutes,
                                     previewAlarm.formattedWindowStartTime(),
-                                    previewAlarm.formattedTargetTime()
+                                    previewAlarm.formattedTargetTime(),
+                                    pauseMins,
+                                    maxVolumePercent
                                 ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MoonlitGray

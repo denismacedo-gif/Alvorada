@@ -7,8 +7,8 @@ enum class SoundProfile(
     val descRes: Int
 ) {
     AMANHECER_HARMONICO(R.string.sound_amanhecer, R.string.sound_amanhecer_desc),
-    BRISA_MATINAL(R.string.sound_brisa, R.string.sound_brisa_desc),
-    SINO_TIBETANO(R.string.sound_sino, R.string.sound_sino_desc),
+    CHUVA_TORRENCIAL(R.string.sound_chuva, R.string.sound_chuva_desc),
+    CORO_PASSAROS(R.string.sound_passaros, R.string.sound_passaros_desc),
     SOM_SISTEMA(R.string.sound_sistema, R.string.sound_sistema_desc)
 }
 

@@ -14,6 +14,77 @@ enum class WakePhase {
 object ProgressiveVolumeCurve {
     private const val MIN_VOLUME_FRACTION = 0.04f
 
+    const val RING_DURATION_MILLIS = 60_000L
+
+    data class SteppedWakeState(
+        val stageIndex: Int,
+        val totalStages: Int,
+        val isRinging: Boolean,
+        val volumeFraction: Float,
+        val pauseMinutes: Int,
+        val phaseRemainingMillis: Long,
+        val strideMillis: Long,
+        val nextStageVolumeFraction: Float
+    )
+
+    fun autoPauseMinutesForWindow(windowMinutes: Int): Int = when {
+        windowMinutes <= 15 -> 3
+        windowMinutes <= 20 -> 4
+        windowMinutes <= 30 -> 5
+        else -> 6
+    }
+
+    fun computeStageVolumeFraction(
+        stageIndex: Int,
+        totalStages: Int,
+        maxVolumePercent: Int
+    ): Float {
+        val safeStages = totalStages.coerceAtLeast(2)
+        val clampedIdx = stageIndex.coerceIn(0, safeStages - 1)
+        val maxFraction = (maxVolumePercent.coerceIn(10, 100) / 100f)
+        val floor = (0.18f * maxFraction).coerceAtMost(maxFraction)
+        val t = clampedIdx.toFloat() / (safeStages - 1).toFloat()
+        return (floor + (maxFraction - floor) * t).coerceIn(0f, 1f)
+    }
+
+    fun computeSteppedState(
+        elapsedMillis: Long,
+        windowMinutes: Int,
+        maxVolumePercent: Int
+    ): SteppedWakeState {
+        val pauseMinutes = autoPauseMinutesForWindow(windowMinutes)
+        val pauseMillis = pauseMinutes * 60_000L
+        val strideMillis = RING_DURATION_MILLIS + pauseMillis
+        val windowMillis = windowMinutes.coerceAtLeast(1) * 60_000L
+        val totalStages = ((windowMillis / strideMillis).toInt() + 1).coerceAtLeast(2)
+
+        val safeElapsed = elapsedMillis.coerceAtLeast(0L)
+        val rawCycle = (safeElapsed / strideMillis).toInt()
+        val posInCycle = safeElapsed % strideMillis
+        val isRinging = posInCycle < RING_DURATION_MILLIS
+        val phaseRemainingMillis = if (isRinging) {
+            RING_DURATION_MILLIS - posInCycle
+        } else {
+            strideMillis - posInCycle
+        }
+
+        val currentStage = rawCycle.coerceAtMost(totalStages - 1)
+        val nextStage = (rawCycle + 1).coerceAtMost(totalStages - 1)
+        val currentVol = computeStageVolumeFraction(currentStage, totalStages, maxVolumePercent)
+        val nextVol = computeStageVolumeFraction(nextStage, totalStages, maxVolumePercent)
+
+        return SteppedWakeState(
+            stageIndex = currentStage,
+            totalStages = totalStages,
+            isRinging = isRinging,
+            volumeFraction = currentVol,
+            pauseMinutes = pauseMinutes,
+            phaseRemainingMillis = phaseRemainingMillis,
+            strideMillis = strideMillis,
+            nextStageVolumeFraction = nextVol
+        )
+    }
+
     fun computeProgress(elapsedMillis: Long, windowMillis: Long): Float {
         if (windowMillis <= 0L) return 1f
         return (elapsedMillis.toFloat() / windowMillis.toFloat()).coerceIn(0f, 1f)
@@ -65,6 +136,8 @@ object ProgressiveVolumeCurve {
             if (!dayMatches) continue
 
             val targetMillis = cal.timeInMillis
+            if (targetMillis <= alarm.skipUntilMillis) continue
+
             val windowStartMillis = targetMillis - windowMillis
 
             if (windowStartMillis > nowMillis) {

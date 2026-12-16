@@ -17,6 +17,7 @@ import com.example.alarm.ProgressiveVolumeCurve
 import com.example.alarm.SmartwatchStatus
 import com.example.alarm.SystemHealthChecker
 import com.example.alarm.SystemReliabilityStatus
+import com.example.alarm.WatchVibrationResult
 import com.example.data.AlarmEntity
 import com.example.data.SleepSessionEntity
 import com.example.data.SleepSoundEventEntity
@@ -159,11 +160,12 @@ class AlvoradaViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun testSmartwatchVibration(onResult: (Boolean) -> Unit) {
+    fun testSmartwatchVibration(onResult: (WatchVibrationResult?) -> Unit) {
         viewModelScope.launch {
             val prefs = preferencesRepo.preferences.first()
-            val ok = smartwatchBridge.testWatchVibration(prefs.preferredWatchAddress)
-            onResult(ok)
+            val result = smartwatchBridge.testWatchVibration(prefs.preferredWatchAddress)
+            _watchRefreshTick.value += 1
+            onResult(result)
         }
     }
 
@@ -242,8 +244,8 @@ class AlvoradaViewModel(application: Application) : AndroidViewModel(application
         if (_previewingSound.value == profile) {
             stopSoundPreview()
         } else {
-            previewPlayer.start(profile, initialVolume = 0.35f)
-            previewPlayer.updateProgress(0.35f, 0.45f)
+            previewPlayer.start(profile, initialVolume = 0.42f)
+            previewPlayer.updateProgress(0.42f, 0.65f)
             _previewingSound.value = profile
         }
     }

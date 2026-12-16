@@ -25,7 +25,15 @@ data class ActiveWakeState(
     val watchVibratedName: String? = null,
     val phase: WakePhase,
     val isPreview: Boolean,
-    val isSnoozed: Boolean = false
+    val isSnoozed: Boolean = false,
+    val gentleSnoozeMinutes: Int = 5,
+    val isRinging: Boolean = true,
+    val currentStage: Int = 1,
+    val totalStages: Int = 6,
+    val autoPauseMinutes: Int = 5,
+    val phaseRemainingSeconds: Int = 60,
+    val nextStageVolumePercent: Int = 34,
+    val nextStageElapsedMillis: Long = 0L
 ) {
     val currentVolumePercent: Int
         get() = (volumeFraction * 100f).toInt().coerceIn(1, 100)

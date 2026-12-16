@@ -20,7 +20,7 @@ class AlarmReceiver : BroadcastReceiver() {
         if (intent.action != ACTION_TRIGGER_ALARM) return
 
         val alarmId = intent.getLongExtra(AlarmScheduler.EXTRA_ALARM_ID, -1L)
-        val initialElapsedMs = intent.getLongExtra(AlarmScheduler.EXTRA_INITIAL_ELAPSED_MS, 0L)
+        val initialElapsedMs = intent.getLongExtra(AlarmScheduler.EXTRA_INITIAL_ELAPSED_MS, -1L)
         val isSnoozeResume = intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_SNOOZE_RESUME, false)
         val isBackupFailsafe = intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_BACKUP_FAILSAFE, false)
 
@@ -133,6 +133,6 @@ class AlarmReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_TRIGGER_ALARM = "com.example.alarm.ACTION_TRIGGER_ALARM"
         private const val FALLBACK_CHANNEL_ID = "alvorada_fallback_alarm_channel"
-        private const val FALLBACK_NOTIFICATION_ID = 708
+        const val FALLBACK_NOTIFICATION_ID = 708
     }
 }

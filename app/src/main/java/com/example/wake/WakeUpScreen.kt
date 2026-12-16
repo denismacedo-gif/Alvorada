@@ -16,10 +16,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,15 +35,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AlarmOff
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -62,6 +61,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -223,26 +223,12 @@ fun WakeUpScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top badges & phase
+            // Top bar: phase pill on left + small discreet dismiss button on top-right
             Column(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (displayState.isPreview) {
-                    Surface(
-                        color = MidnightDeep.copy(alpha = 0.65f),
-                        shape = RoundedCornerShape(50),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, DawnAmber.copy(alpha = 0.55f))
-                    ) {
-                        Text(
-                            text = stringResource(R.string.wake_preview_badge),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = DawnGold,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-
                 val phaseLabel = when (displayState.phase) {
                     WakePhase.GENTLE_START -> stringResource(R.string.wake_phase_gentle)
                     WakePhase.DAWN_TRANSITION -> stringResource(R.string.wake_phase_dawn)
@@ -254,25 +240,81 @@ fun WakeUpScreen(
                     WakePhase.FULL_AWAKENING -> DawnGold
                 }
 
-                Surface(
-                    color = MidnightDeep.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(50)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Surface(
+                        color = MidnightDeep.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.weight(1f, fill = false)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WbSunny,
-                            contentDescription = null,
-                            tint = phaseTint,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WbSunny,
+                                contentDescription = null,
+                                tint = phaseTint,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = phaseLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = StarlightWhite,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    if (completedSnapshot == null) {
+                        Surface(
+                            onClick = {
+                                completedSnapshot = displayState
+                                onSilenceAlarmOnly(displayState)
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = MidnightDeep.copy(alpha = 0.36f),
+                            border = BorderStroke(1.dp, StarlightWhite.copy(alpha = 0.16f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("dismiss_alarm_top_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AlarmOff,
+                                    contentDescription = null,
+                                    tint = StarlightWhite.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.wake_dismiss_top),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = StarlightWhite.copy(alpha = 0.82f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (displayState.isPreview) {
+                    Surface(
+                        color = MidnightDeep.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, DawnAmber.copy(alpha = 0.55f))
+                    ) {
                         Text(
-                            text = phaseLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = StarlightWhite
+                            text = stringResource(R.string.wake_preview_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DawnGold,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                         )
                     }
                 }
@@ -314,10 +356,18 @@ fun WakeUpScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val mins = displayState.phaseRemainingSeconds / 60
+                            val secs = displayState.phaseRemainingSeconds % 60
+                            val countdown = "%02d:%02d".format(mins, secs)
+
                             Text(
-                                text = "Minuto ${displayState.simulatedElapsedMinutes} de ${displayState.windowMinutes}",
+                                text = if (displayState.isRinging) {
+                                    "Etapa ${displayState.currentStage}/${displayState.totalStages} • Tocando ($countdown)"
+                                } else {
+                                    "Pausa ${displayState.autoPauseMinutes} min • Volta em $countdown"
+                                },
                                 style = MaterialTheme.typography.labelLarge,
-                                color = StarlightWhite
+                                color = if (displayState.isRinging) StarlightWhite else HorizonTeal
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -326,17 +376,21 @@ fun WakeUpScreen(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
                                     contentDescription = null,
-                                    tint = DawnAmber,
+                                    tint = if (displayState.isRinging) DawnAmber else MoonlitGray,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = if (displayState.systemVolumeAdjusted) {
-                                        "${displayState.currentVolumePercent}% • Sist. ${displayState.systemVolumeStep}/${displayState.systemVolumeMaxStep}"
+                                    text = if (displayState.isRinging) {
+                                        if (displayState.systemVolumeAdjusted) {
+                                            "${displayState.currentVolumePercent}% • Sist. ${displayState.systemVolumeStep}/${displayState.systemVolumeMaxStep}"
+                                        } else {
+                                            "${displayState.currentVolumePercent}%"
+                                        }
                                     } else {
-                                        "${displayState.currentVolumePercent}%"
+                                        "Próx. ${displayState.nextStageVolumePercent}%"
                                     },
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = DawnAmber
+                                    color = if (displayState.isRinging) DawnAmber else MoonlitGray
                                 )
                             }
                         }
@@ -349,6 +403,7 @@ fun WakeUpScreen(
                             windowStartLabel = "%02d:%02d".format(startH, startM),
                             targetTimeLabel = "%02d:%02d".format(displayState.targetHour, displayState.targetMinute),
                             maxVolumePercent = displayState.maxVolumePercent,
+                            windowMinutes = displayState.windowMinutes,
                             liveProgress = animatedProgress,
                             showPhaseLabels = false
                         )
@@ -376,7 +431,7 @@ fun WakeUpScreen(
                 }
             }
 
-            // Bottom area: either Wake Challenge or Post-Wake Energy Check-In
+            // Bottom area: challenge (if math/motion) + Slide-to-Snooze bar, or Post-Wake Energy Check-In
             if (completedSnapshot == null) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -389,30 +444,15 @@ fun WakeUpScreen(
                     }
 
                     when (displayState.challengeType) {
-                        WakeChallengeType.DESLIZAR -> SlideToWakeCard(onUnlocked = onSolved)
+                        WakeChallengeType.DESLIZAR -> Unit
                         WakeChallengeType.MATEMATICA -> MathChallengeCard(onSolved = onSolved)
                         WakeChallengeType.MOVIMENTO -> MotionChallengeCard(onCompleted = onSolved)
                     }
 
-                    TextButton(
-                        onClick = { onSnooze(displayState) },
-                        modifier = Modifier
-                            .testTag("gentle_snooze_button")
-                            .height(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Snooze,
-                            contentDescription = null,
-                            tint = StarlightWhite.copy(alpha = 0.85f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.wake_snooze_gentle),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = StarlightWhite.copy(alpha = 0.9f)
-                        )
-                    }
+                    SlideToSnoozeCard(
+                        snoozeMinutes = displayState.gentleSnoozeMinutes,
+                        onSnooze = { onSnooze(displayState) }
+                    )
                 }
             } else {
                 PostWakeCheckInCard(
@@ -428,12 +468,28 @@ fun WakeUpScreen(
 }
 
 @Composable
-private fun SlideToWakeCard(onUnlocked: () -> Unit) {
+private fun SlideToSnoozeCard(
+    snoozeMinutes: Int,
+    onSnooze: () -> Unit
+) {
     val scope = rememberCoroutineScope()
     val thumbSize = 56.dp
     val horizontalPadding = 6.dp
     val density = LocalDensity.current
     val dragOffset = remember { Animatable(0f) }
+    var triggered by remember { mutableStateOf(false) }
+
+    val handleDragComplete: (Float) -> Unit = { maxSlidePx ->
+        scope.launch {
+            if (!triggered && dragOffset.value >= maxSlidePx * 0.75f) {
+                triggered = true
+                dragOffset.animateTo(maxSlidePx, tween(150))
+                onSnooze()
+            } else if (!triggered) {
+                dragOffset.animateTo(0f, spring())
+            }
+        }
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -441,21 +497,22 @@ private fun SlideToWakeCard(onUnlocked: () -> Unit) {
             .height(68.dp)
             .clip(RoundedCornerShape(34.dp))
             .background(MidnightDeep.copy(alpha = 0.78f))
-            .border(1.5.dp, DawnAmber.copy(alpha = 0.5f), RoundedCornerShape(34.dp))
+            .border(1.5.dp, HorizonTeal.copy(alpha = 0.55f), RoundedCornerShape(34.dp))
             .padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.CenterStart
     ) {
         val maxSlidePx = with(density) {
             (maxWidth - thumbSize - horizontalPadding * 2).toPx().coerceAtLeast(1f)
         }
+        val promptText = stringResource(R.string.wake_slide_snooze_prompt, snoozeMinutes)
 
         Text(
-            text = stringResource(R.string.wake_slide_prompt),
+            text = promptText,
             style = MaterialTheme.typography.titleMedium,
             color = StarlightWhite.copy(alpha = (1f - (dragOffset.value / maxSlidePx) * 1.1f).coerceIn(0f, 1f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 54.dp, end = 16.dp),
+                .padding(start = 60.dp, end = 16.dp),
             textAlign = TextAlign.Center
         )
 
@@ -464,40 +521,28 @@ private fun SlideToWakeCard(onUnlocked: () -> Unit) {
                 .offset { IntOffset(dragOffset.value.roundToInt(), 0) }
                 .size(thumbSize)
                 .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(DawnAmber, DawnCoral)))
-                .testTag("slide_to_wake_thumb")
+                .background(Brush.linearGradient(listOf(HorizonTeal, DawnAmber)))
+                .testTag("slide_to_snooze_thumb")
                 .pointerInput(maxSlidePx) {
                     detectHorizontalDragGestures(
-                        onDragEnd = {
-                            scope.launch {
-                                if (dragOffset.value >= maxSlidePx * 0.82f) {
-                                    dragOffset.animateTo(maxSlidePx, tween(150))
-                                    onUnlocked()
-                                } else {
-                                    dragOffset.animateTo(0f, spring())
+                        onDragEnd = { handleDragComplete(maxSlidePx) },
+                        onDragCancel = { handleDragComplete(maxSlidePx) },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            if (!triggered) {
+                                scope.launch {
+                                    val next = (dragOffset.value + dragAmount).coerceIn(0f, maxSlidePx)
+                                    dragOffset.snapTo(next)
                                 }
-                            }
-                        },
-                        onHorizontalDrag = { _, dragAmount ->
-                            scope.launch {
-                                val next = (dragOffset.value + dragAmount).coerceIn(0f, maxSlidePx)
-                                dragOffset.snapTo(next)
                             }
                         }
                     )
-                }
-                .clickable {
-                    // Accessible tap fallback for TalkBack / quick click
-                    scope.launch {
-                        dragOffset.animateTo(maxSlidePx, tween(250))
-                        onUnlocked()
-                    }
                 },
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                contentDescription = stringResource(R.string.wake_slide_prompt),
+                imageVector = Icons.Rounded.Snooze,
+                contentDescription = promptText,
                 tint = MidnightDeep,
                 modifier = Modifier.size(26.dp)
             )

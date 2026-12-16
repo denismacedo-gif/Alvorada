@@ -11,7 +11,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -32,6 +34,7 @@ fun ProgressiveCurveCanvas(
     targetTimeLabel: String,
     maxVolumePercent: Int,
     modifier: Modifier = Modifier,
+    windowMinutes: Int = 30,
     liveProgress: Float? = null,
     showPhaseLabels: Boolean = true
 ) {
@@ -44,7 +47,9 @@ fun ProgressiveCurveCanvas(
         ) {
             val w = size.width
             val h = size.height
-            val steps = 40
+            val windowMillis = windowMinutes.coerceAtLeast(1) * 60_000L
+            val baseStepped = ProgressiveVolumeCurve.computeSteppedState(0L, windowMinutes, maxVolumePercent)
+            val totalStages = baseStepped.totalStages
             val curvePath = Path()
             val fillPath = Path()
 
@@ -53,12 +58,12 @@ fun ProgressiveCurveCanvas(
             var markerPoint = Offset(0f, h)
             val clampedLive = liveProgress?.coerceIn(0f, 1f)
 
-            for (i in 0..steps) {
-                val p = i.toFloat() / steps.toFloat()
-                val vol = ProgressiveVolumeCurve.computeVolumeFraction(p, maxVolumePercent)
+            for (stage in 0 until totalStages) {
+                val vol = ProgressiveVolumeCurve.computeStageVolumeFraction(stage, totalStages, maxVolumePercent)
+                val p = if (totalStages > 1) stage.toFloat() / (totalStages - 1).toFloat() else 1f
                 val x = p * w
                 val y = h - (vol * (h * 0.86f)) - (h * 0.06f)
-                if (i == 0) {
+                if (stage == 0) {
                     curvePath.moveTo(x, y)
                 } else {
                     curvePath.lineTo(x, y)
@@ -69,7 +74,7 @@ fun ProgressiveCurveCanvas(
             fillPath.lineTo(w, h)
             fillPath.close()
 
-            // Subtle phase guide lines at 1/3 and 2/3 of the 30-min window
+            // Subtle phase guide lines at 1/3 and 2/3 of the window
             val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
             listOf(0.34f, 0.68f).forEach { mark ->
                 val xMark = w * mark
@@ -86,9 +91,9 @@ fun ProgressiveCurveCanvas(
                 path = fillPath,
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        DawnAmber.copy(alpha = 0.36f),
-                        DawnCoral.copy(alpha = 0.14f),
-                        HorizonTeal.copy(alpha = 0.03f)
+                        DawnAmber.copy(alpha = 0.24f),
+                        DawnCoral.copy(alpha = 0.10f),
+                        HorizonTeal.copy(alpha = 0.02f)
                     )
                 )
             )
@@ -98,17 +103,40 @@ fun ProgressiveCurveCanvas(
                 brush = Brush.horizontalGradient(
                     colors = listOf(HorizonTeal, DawnCoral, DawnAmber)
                 ),
-                style = Stroke(width = 5f, cap = StrokeCap.Round)
+                style = Stroke(width = 3.5f, cap = StrokeCap.Round)
             )
 
+            // Draw each 1-minute active ring stage plateau along the window
+            val barWidth = (w * (ProgressiveVolumeCurve.RING_DURATION_MILLIS.toFloat() / windowMillis.toFloat()))
+                .coerceIn(10f, 24f)
+            for (stage in 0 until totalStages) {
+                val vol = ProgressiveVolumeCurve.computeStageVolumeFraction(stage, totalStages, maxVolumePercent)
+                val p = if (totalStages > 1) stage.toFloat() / (totalStages - 1).toFloat() else 1f
+                val barX = (p * (w - barWidth)).coerceIn(0f, (w - barWidth).coerceAtLeast(0f))
+                val barTop = h - (vol * (h * 0.86f)) - (h * 0.06f)
+                val barColor = when {
+                    p < 0.34f -> HorizonTeal
+                    p < 0.68f -> DawnCoral
+                    else -> DawnAmber
+                }
+                drawRoundRect(
+                    color = barColor.copy(alpha = 0.88f),
+                    topLeft = Offset(barX, barTop),
+                    size = Size(barWidth, (h - barTop).coerceAtLeast(6f)),
+                    cornerRadius = CornerRadius(6f, 6f)
+                )
+            }
+
             if (clampedLive != null) {
-                val liveVol = ProgressiveVolumeCurve.computeVolumeFraction(clampedLive, maxVolumePercent)
+                val liveElapsed = (clampedLive * windowMillis.toFloat()).toLong()
+                val liveStepped = ProgressiveVolumeCurve.computeSteppedState(liveElapsed, windowMinutes, maxVolumePercent)
+                val liveVol = liveStepped.volumeFraction
                 markerPoint = Offset(
                     x = clampedLive * w,
                     y = h - (liveVol * (h * 0.86f)) - (h * 0.06f)
                 )
                 drawLine(
-                    color = StarlightWhite.copy(alpha = 0.5f),
+                    color = StarlightWhite.copy(alpha = 0.55f),
                     start = Offset(markerPoint.x, 0f),
                     end = Offset(markerPoint.x, h),
                     strokeWidth = 2.5f

@@ -60,7 +60,7 @@ class AlarmScheduler(private val context: Context) {
         scheduleExactOrFallback(mgr, scheduled.targetAtMillis, backupPending, alarm.id.toInt() + 30_000)
     }
 
-    fun scheduleGentleSnooze(alarmId: Long, snoozeMinutes: Int) {
+    fun scheduleGentleSnooze(alarmId: Long, snoozeMinutes: Int, resumeElapsedMillis: Long = -1L) {
         val mgr = alarmManager ?: return
         val triggerMillis = System.currentTimeMillis() + snoozeMinutes * 60_000L
 
@@ -68,6 +68,9 @@ class AlarmScheduler(private val context: Context) {
             action = AlarmReceiver.ACTION_TRIGGER_ALARM
             putExtra(EXTRA_ALARM_ID, alarmId)
             putExtra(EXTRA_IS_SNOOZE_RESUME, true)
+            if (resumeElapsedMillis >= 0L) {
+                putExtra(EXTRA_INITIAL_ELAPSED_MS, resumeElapsedMillis)
+            }
         }
         val pendingIntent = PendingIntent.getBroadcast(
             context,
