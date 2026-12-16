@@ -43,7 +43,7 @@ Os recursos de Bluetooth dependem do aparelho, relógio e permissões. O app nã
 
 O projeto foi instalado e testado manualmente em um dispositivo Android pelo autor. Modelo, versão do Android e roteiro detalhado desse teste não foram registrados; compatibilidade com outros aparelhos não está implícita.
 
-O APK de depuração é um artefato de teste, não uma publicação assinada para Play Store. Quando uma execução de **Build Alvorada APK** concluir testes e compilação com sucesso, o artefato `Alvorada-debug-apk` poderá ser baixado em **Actions**. Para gerar o seu, compile localmente seguindo abaixo.
+O APK de depuração é um artefato de teste, não uma publicação assinada para Play Store. A execução aprovada mais recente está em [GitHub Actions](https://github.com/denismacedo-gif/Alvorada/actions/runs/49793619487); baixe `Alvorada-debug-apk` na seção **Artifacts** (disponível por 30 dias). As próximas versões aparecem na página [Build Alvorada APK](https://github.com/denismacedo-gif/Alvorada/actions/workflows/build-apk.yml). Para gerar o seu, compile localmente seguindo abaixo.
 
 Depois de obter o APK, instale-o no Android. O sistema pode pedir autorização para instalar apps obtidos fora da loja. Abra o Alvorada e conceda somente as permissões dos recursos que quiser usar.
 
