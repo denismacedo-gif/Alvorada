@@ -21,6 +21,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -28,7 +32,10 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NightlightRound
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -36,6 +43,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,8 +59,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,9 +75,12 @@ import com.example.R
 import com.example.data.SleepSessionEntity
 import com.example.data.SleepSoundEventEntity
 import com.example.sleep.ActiveSleepAuditState
+import com.example.sleep.SleepInductorSound
+import com.example.sleep.SleepInductorState
 import com.example.sleep.SleepSoundCategory
 import com.example.ui.theme.DawnAmber
 import com.example.ui.theme.DawnCoral
+import com.example.ui.theme.DawnGold
 import com.example.ui.theme.DimSlate
 import com.example.ui.theme.ErrorCoral
 import com.example.ui.theme.HorizonTeal
@@ -84,6 +100,7 @@ import kotlinx.coroutines.flow.Flow
 fun SleepAuditScreen(
     activeAudit: ActiveSleepAuditState?,
     sleepSessions: List<SleepSessionEntity>,
+    inductorState: SleepInductorState,
     hasMicPermission: Boolean,
     hasMicHardware: Boolean,
     batteryPercent: Int,
@@ -92,9 +109,30 @@ fun SleepAuditScreen(
     onRequestMicPermissionAndStart: () -> Unit,
     onStartAudit: () -> Unit,
     onStopAudit: () -> Unit,
+    onStartInductor: (SleepInductorSound, Float) -> Unit,
+    onUpdateInductorVolume: (Float) -> Unit,
+    onStopInductor: () -> Unit,
     onClearHistory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showPlacementDialog by remember { mutableStateOf(false) }
+
+    if (showPlacementDialog) {
+        SleepPlacementGuideDialog(
+            isCharging = isCharging,
+            batteryPercent = batteryPercent,
+            onConfirm = {
+                showPlacementGuideConfirm(
+                    hasMicPermission = hasMicPermission,
+                    onStartAudit = onStartAudit,
+                    onRequestMicPermissionAndStart = onRequestMicPermissionAndStart
+                )
+                showPlacementDialog = false
+            },
+            onDismiss = { showPlacementDialog = false }
+        )
+    }
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -127,7 +165,9 @@ fun SleepAuditScreen(
                     if (sleepSessions.isNotEmpty()) {
                         TextButton(
                             onClick = onClearHistory,
-                            modifier = Modifier.testTag("clear_sleep_audit_button")
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("clear_sleep_audit_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteSweep,
@@ -160,10 +200,20 @@ fun SleepAuditScreen(
                         batteryPercent = batteryPercent,
                         isCharging = isCharging,
                         onStartClick = {
-                            if (hasMicPermission) onStartAudit() else onRequestMicPermissionAndStart()
+                            // Mandatory illustrated charger + bedside placement prompt every time Sleep Audit starts
+                            showPlacementDialog = true
                         }
                     )
                 }
+            }
+
+            item {
+                SleepInductorCard(
+                    state = inductorState,
+                    onStartInductor = onStartInductor,
+                    onUpdateVolume = onUpdateInductorVolume,
+                    onStopInductor = onStopInductor
+                )
             }
 
             if (sleepSessions.isEmpty()) {
@@ -215,6 +265,566 @@ fun SleepAuditScreen(
                     SleepSessionHistoryCard(
                         session = session,
                         observeEvents = observeSessionEvents
+                    )
+                }
+            }
+        }
+    }
+}
+
+private inline fun showPlacementGuideConfirm(
+    hasMicPermission: Boolean,
+    onStartAudit: () -> Unit,
+    onRequestMicPermissionAndStart: () -> Unit
+) {
+    if (hasMicPermission) {
+        onStartAudit()
+    } else {
+        onRequestMicPermissionAndStart()
+    }
+}
+
+@Composable
+private fun SleepPlacementGuideDialog(
+    isCharging: Boolean,
+    batteryPercent: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MidnightSurface,
+        titleContentColor = StarlightWhite,
+        textContentColor = MoonlitGray,
+        title = {
+            Text(
+                text = stringResource(R.string.sleep_placement_dialog_title),
+                style = MaterialTheme.typography.titleLarge,
+                color = StarlightWhite
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                BedsideChargerIllustration(
+                    isCharging = isCharging,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(142.dp)
+                )
+
+                Surface(
+                    color = MidnightElevated,
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isCharging) SuccessSage.copy(alpha = 0.55f) else DawnAmber.copy(alpha = 0.55f)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BatteryChargingFull,
+                            contentDescription = null,
+                            tint = if (isCharging) SuccessSage else DawnAmber,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(R.string.sleep_placement_charger_title) +
+                                    if (isCharging) " (Conectado • $batteryPercent%)" else " (Agora: $batteryPercent%)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isCharging) SuccessSage else DawnAmber
+                            )
+                            Text(
+                                text = stringResource(R.string.sleep_placement_charger_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MoonlitGray
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    color = MidnightElevated,
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, HorizonTeal.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Hearing,
+                            contentDescription = null,
+                            tint = HorizonTeal,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(R.string.sleep_placement_bedside_title),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = StarlightWhite
+                            )
+                            Text(
+                                text = stringResource(R.string.sleep_placement_bedside_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MoonlitGray
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("confirm_sleep_placement_button"),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = HorizonTeal,
+                    contentColor = MidnightDeep
+                )
+            ) {
+                Text(
+                    text = stringResource(R.string.sleep_placement_confirm),
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.height(48.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.sleep_placement_cancel),
+                    color = MoonlitGray
+                )
+            }
+        }
+    )
+}
+
+@Composable
+private fun BedsideChargerIllustration(
+    isCharging: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MidnightDeep,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MidnightBorder),
+        modifier = modifier
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+            val w = size.width
+            val h = size.height
+            val floorY = h * 0.86f
+
+            // Subtle night sky backdrop glow
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFF14182E), MidnightDeep)
+                )
+            )
+
+            // Crescent moon top-left
+            val moonCenter = Offset(w * 0.14f, h * 0.22f)
+            drawCircle(color = DawnGold.copy(alpha = 0.85f), radius = 14f, center = moonCenter)
+            drawCircle(color = Color(0xFF14182E), radius = 12f, center = Offset(moonCenter.x + 6f, moonCenter.y - 3f))
+
+            // Floor line
+            drawLine(
+                color = DimSlate.copy(alpha = 0.45f),
+                start = Offset(w * 0.04f, floorY),
+                end = Offset(w * 0.96f, floorY),
+                strokeWidth = 3f,
+                cap = StrokeCap.Round
+            )
+
+            // Bed on the left side (0.08w .. 0.48w)
+            val bedLeft = w * 0.08f
+            val bedWidth = w * 0.40f
+            // Headboard
+            drawRoundRect(
+                color = Color(0xFF2B3252),
+                topLeft = Offset(bedLeft, floorY - h * 0.34f),
+                size = Size(w * 0.035f, h * 0.34f),
+                cornerRadius = CornerRadius(6f, 6f)
+            )
+            // Mattress & blanket
+            drawRoundRect(
+                color = Color(0xFF334168),
+                topLeft = Offset(bedLeft + w * 0.03f, floorY - h * 0.18f),
+                size = Size(bedWidth - w * 0.03f, h * 0.13f),
+                cornerRadius = CornerRadius(10f, 10f)
+            )
+            // Pillow
+            drawRoundRect(
+                color = StarlightWhite.copy(alpha = 0.85f),
+                topLeft = Offset(bedLeft + w * 0.05f, floorY - h * 0.25f),
+                size = Size(w * 0.10f, h * 0.08f),
+                cornerRadius = CornerRadius(8f, 8f)
+            )
+            // Bed legs
+            drawRect(color = Color(0xFF232842), topLeft = Offset(bedLeft + bedWidth - 10f, floorY - h * 0.06f), size = Size(8f, h * 0.06f))
+
+            // Nightstand next to bed (0.55w .. 0.75w)
+            val standLeft = w * 0.56f
+            val standW = w * 0.18f
+            val standH = h * 0.26f
+            drawRoundRect(
+                color = Color(0xFF282F4D),
+                topLeft = Offset(standLeft, floorY - standH),
+                size = Size(standW, standH),
+                cornerRadius = CornerRadius(8f, 8f)
+            )
+            // Drawer handle
+            drawLine(
+                color = MoonlitGray.copy(alpha = 0.55f),
+                start = Offset(standLeft + standW * 0.35f, floorY - standH * 0.65f),
+                end = Offset(standLeft + standW * 0.65f, floorY - standH * 0.65f),
+                strokeWidth = 3f,
+                cap = StrokeCap.Round
+            )
+
+            // Smartphone resting near bed on nightstand
+            val phoneW = w * 0.075f
+            val phoneH = h * 0.24f
+            val phoneLeft = standLeft + (standW - phoneW) * 0.5f
+            val phoneTop = floorY - standH - phoneH - 2f
+            drawRoundRect(
+                color = Color(0xFF101526),
+                topLeft = Offset(phoneLeft, phoneTop),
+                size = Size(phoneW, phoneH),
+                cornerRadius = CornerRadius(8f, 8f)
+            )
+            drawRoundRect(
+                color = HorizonTeal.copy(alpha = 0.6f),
+                topLeft = Offset(phoneLeft, phoneTop),
+                size = Size(phoneW, phoneH),
+                cornerRadius = CornerRadius(8f, 8f),
+                style = Stroke(width = 2.5f)
+            )
+
+            // Charging lightning bolt inside phone screen
+            val boltTint = if (isCharging) SuccessSage else DawnAmber
+            val cx = phoneLeft + phoneW * 0.5f
+            val cy = phoneTop + phoneH * 0.5f
+            val boltPath = Path().apply {
+                moveTo(cx + 2f, cy - 12f)
+                lineTo(cx - 7f, cy + 1f)
+                lineTo(cx, cy + 1f)
+                lineTo(cx - 3f, cy + 12f)
+                lineTo(cx + 7f, cy - 1f)
+                lineTo(cx, cy - 1f)
+                close()
+            }
+            drawPath(path = boltPath, color = boltTint)
+
+            // Charger cable from phone base to wall socket on far right (0.87w)
+            val outletCenter = Offset(w * 0.88f, floorY - h * 0.20f)
+            val cablePath = Path().apply {
+                moveTo(cx, phoneTop + phoneH)
+                cubicTo(
+                    cx, floorY - h * 0.04f,
+                    outletCenter.x - w * 0.08f, floorY - h * 0.03f,
+                    outletCenter.x, outletCenter.y + 8f
+                )
+            }
+            drawPath(
+                path = cablePath,
+                color = boltTint.copy(alpha = 0.85f),
+                style = Stroke(width = 3.2f, cap = StrokeCap.Round)
+            )
+
+            // Wall power outlet box
+            drawRoundRect(
+                color = Color(0xFF31395C),
+                topLeft = Offset(outletCenter.x - 12f, outletCenter.y - 14f),
+                size = Size(24f, 28f),
+                cornerRadius = CornerRadius(6f, 6f)
+            )
+            drawCircle(color = boltTint, radius = 3.5f, center = Offset(outletCenter.x - 4f, outletCenter.y - 3f))
+            drawCircle(color = boltTint, radius = 3.5f, center = Offset(outletCenter.x + 4f, outletCenter.y - 3f))
+
+            // Acoustic capture arcs bridging bed pillow <-> phone mic
+            val waveOrigin = Offset(phoneLeft - 4f, phoneTop + phoneH * 0.45f)
+            listOf(22f, 38f, 54f).forEachIndexed { idx, radius ->
+                drawArc(
+                    color = HorizonTeal.copy(alpha = 0.70f - idx * 0.18f),
+                    startAngle = 140f,
+                    sweepAngle = 80f,
+                    useCenter = false,
+                    topLeft = Offset(waveOrigin.x - radius, waveOrigin.y - radius),
+                    size = Size(radius * 2f, radius * 2f),
+                    style = Stroke(width = 2.6f, cap = StrokeCap.Round)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SleepInductorCard(
+    state: SleepInductorState,
+    onStartInductor: (SleepInductorSound, Float) -> Unit,
+    onUpdateVolume: (Float) -> Unit,
+    onStopInductor: () -> Unit
+) {
+    var selectedSound by remember(state.sound, state.isPlaying) {
+        mutableStateOf(state.sound)
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MidnightSurface),
+        border = BorderStroke(
+            width = if (state.isPlaying) 1.5.dp else 1.dp,
+            color = if (state.isPlaying) DawnAmber.copy(alpha = 0.75f) else MidnightBorder
+        ),
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        color = DawnAmber.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Spa,
+                                contentDescription = null,
+                                tint = DawnAmber
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = stringResource(R.string.inductor_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = StarlightWhite
+                        )
+                        Text(
+                            text = stringResource(R.string.inductor_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MoonlitGray
+                        )
+                    }
+                }
+                if (state.isPlaying) {
+                    Surface(
+                        color = DawnAmber.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            text = formatElapsed(state.remainingSeconds),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = DawnGold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SleepInductorSound.entries.forEach { soundOption ->
+                    val isSelected = selectedSound == soundOption
+                    val isPlayingThis = state.isPlaying && state.sound == soundOption
+                    Surface(
+                        onClick = {
+                            selectedSound = soundOption
+                            if (state.isPlaying) {
+                                onStartInductor(soundOption, state.volumeFraction)
+                            }
+                        },
+                        color = if (isSelected) MidnightElevated else MidnightDeep.copy(alpha = 0.65f),
+                        border = BorderStroke(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = when {
+                                isPlayingThis -> DawnAmber
+                                isSelected -> HorizonTeal
+                                else -> MidnightBorder
+                            }
+                        ),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("inductor_option_${soundOption.name}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isPlayingThis) Icons.Rounded.GraphicEq else Icons.Rounded.Bedtime,
+                                contentDescription = null,
+                                tint = when {
+                                    isPlayingThis -> DawnAmber
+                                    isSelected -> HorizonTeal
+                                    else -> MoonlitGray
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(soundOption.titleRes),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = StarlightWhite,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Surface(
+                                        color = MidnightSurface,
+                                        shape = RoundedCornerShape(50)
+                                    ) {
+                                        Text(
+                                            text = soundOption.scienceBadge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isPlayingThis) DawnGold else HorizonTeal,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = stringResource(soundOption.descRes),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MoonlitGray
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = if (isPlayingThis) DawnAmber else HorizonTeal,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = null,
+                            tint = MoonlitGray,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Intensidade do som indutor",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MoonlitGray
+                        )
+                    }
+                    Text(
+                        text = "${(state.volumeFraction * 100f).toInt()}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = DawnAmber
+                    )
+                }
+                Slider(
+                    value = state.volumeFraction,
+                    onValueChange = onUpdateVolume,
+                    valueRange = 0.15f..1.0f,
+                    modifier = Modifier.testTag("sleep_inductor_volume_slider"),
+                    colors = SliderDefaults.colors(
+                        thumbColor = DawnAmber,
+                        activeTrackColor = DawnAmber,
+                        inactiveTrackColor = MidnightElevated
+                    )
+                )
+            }
+
+            if (state.isPlaying) {
+                val progress = if (state.durationSeconds > 0L) {
+                    (state.elapsedSeconds.toFloat() / state.durationSeconds.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = DawnAmber,
+                    trackColor = MidnightElevated
+                )
+                Button(
+                    onClick = onStopInductor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("stop_sleep_inductor_button"),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = DawnCoral,
+                        contentColor = MidnightDeep
+                    )
+                ) {
+                    Icon(imageVector = Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Parar indutor (${formatElapsed(state.remainingSeconds)} restantes)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else {
+                Button(
+                    onClick = { onStartInductor(selectedSound, state.volumeFraction) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("start_sleep_inductor_button"),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = DawnAmber,
+                        contentColor = MidnightDeep
+                    )
+                ) {
+                    Icon(imageVector = Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Tocar ${stringResource(selectedSound.titleRes)} por 1h",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -278,18 +888,27 @@ private fun StartSleepAuditCard(
                 shape = MaterialTheme.shapes.small,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = if (isCharging) {
-                        "Bateria: $batteryPercent% (carregando) • Pausa silenciosa automática aos 15% se desconectado."
-                    } else if (batteryPercent < 40) {
-                        "Bateria em $batteryPercent%: recomendamos conectar o carregador. Abaixo de 15% a auditoria pausa em silêncio sem acordar você."
-                    } else {
-                        "Bateria: $batteryPercent% • Modo econômico ignora análise espectral durante o silêncio e pausa em silêncio aos 15%."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (!isCharging && batteryPercent < 40) DawnAmber else MoonlitGray,
-                    modifier = Modifier.padding(12.dp)
-                )
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.BatteryChargingFull,
+                        contentDescription = null,
+                        tint = if (isCharging) SuccessSage else DawnAmber,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = if (isCharging) {
+                            "No carregador ($batteryPercent%) • Deixe próximo à cama para captar roncos e movimentos."
+                        } else {
+                            "Bateria: $batteryPercent% • Conecte ao carregador e deixe próximo à cama ao iniciar."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (!isCharging && batteryPercent < 40) DawnAmber else MoonlitGray
+                    )
+                }
             }
 
             if (!hasMicHardware || hardwareError) {
@@ -383,6 +1002,38 @@ private fun LiveSleepMonitorCard(
                         style = MaterialTheme.typography.labelLarge,
                         color = HorizonTeal,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            Surface(
+                color = MidnightDeep.copy(alpha = 0.72f),
+                shape = MaterialTheme.shapes.small,
+                border = BorderStroke(
+                    1.dp,
+                    if (state.isCharging) SuccessSage.copy(alpha = 0.45f) else DawnAmber.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.BatteryChargingFull,
+                        contentDescription = null,
+                        tint = if (state.isCharging) SuccessSage else DawnAmber,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (state.isCharging) {
+                            "Carregando (${state.batteryPercent}%) • Mantenha próximo à cama"
+                        } else {
+                            "Conecte o carregador e mantenha próximo à cama"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (state.isCharging) SuccessSage else DawnAmber
                     )
                 }
             }

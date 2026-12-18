@@ -112,6 +112,7 @@ private fun AlvoradaApp(viewModel: AlvoradaViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val activeWakeState by viewModel.activeWakeState.collectAsStateWithLifecycle()
     val activeSleepAudit by viewModel.activeSleepAudit.collectAsStateWithLifecycle()
+    val sleepInductorState by viewModel.sleepInductorState.collectAsStateWithLifecycle()
     val previewingSound by viewModel.previewingSound.collectAsStateWithLifecycle()
 
     var wakeOverlayVisible by remember { mutableStateOf(false) }
@@ -381,6 +382,7 @@ private fun AlvoradaApp(viewModel: AlvoradaViewModel) {
                         SleepAuditScreen(
                             activeAudit = activeSleepAudit,
                             sleepSessions = uiState.sleepSessions,
+                            inductorState = sleepInductorState,
                             hasMicPermission = hasMicPermission,
                             hasMicHardware = uiState.reliabilityStatus.hasMicrophoneHardware,
                             batteryPercent = uiState.reliabilityStatus.batteryPercent,
@@ -391,6 +393,13 @@ private fun AlvoradaApp(viewModel: AlvoradaViewModel) {
                             },
                             onStartAudit = { viewModel.startSleepAudit(context) },
                             onStopAudit = { viewModel.stopSleepAudit(context) },
+                            onStartInductor = { sound, vol ->
+                                viewModel.startSleepInductor(context, sound, vol)
+                            },
+                            onUpdateInductorVolume = { vol ->
+                                viewModel.updateSleepInductorVolume(context, vol)
+                            },
+                            onStopInductor = { viewModel.stopSleepInductor(context) },
                             onClearHistory = { viewModel.clearSleepAuditHistory() }
                         )
                     }
@@ -433,6 +442,13 @@ private fun AlvoradaApp(viewModel: AlvoradaViewModel) {
                             },
                             onTestWatchVibration = { cb ->
                                 viewModel.testSmartwatchVibration(cb)
+                            },
+                            onTestWatchVibrationDelayed = { onTick, cb ->
+                                viewModel.testSmartwatchVibrationDelayed(
+                                    delaySeconds = 5,
+                                    onTick = onTick,
+                                    onResult = cb
+                                )
                             },
                             onSetSystemAlarmVolumeStep = { viewModel.setSystemAlarmVolumeStep(it) },
                             onToggleOverrideSystemVolume = { viewModel.setOverrideSystemAlarmVolume(it) },
@@ -480,7 +496,7 @@ private fun AlvoradaApp(viewModel: AlvoradaViewModel) {
                                     targetMinute = 0,
                                     label = "Demonstração Alvorada",
                                     windowMinutes = uiState.preferences.defaultWindowMinutes,
-                                    soundProfileName = SoundProfile.AMANHECER_HARMONICO.name,
+                                    soundProfileName = SoundProfile.MELODIA_ANTI_INERCIA.name,
                                     challengeTypeName = WakeChallengeType.DESLIZAR.name
                                 )
                                 viewModel.startSimulation(context, demoAlarm)

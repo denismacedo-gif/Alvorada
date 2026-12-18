@@ -15,7 +15,7 @@ data class AlarmEntity(
     val isEnabled: Boolean = true,
     val repeatDaysBitmask: Int = DayMask.WEEKDAYS,
     val windowMinutes: Int = 30,
-    val soundProfileName: String = SoundProfile.AMANHECER_HARMONICO.name,
+    val soundProfileName: String = SoundProfile.MELODIA_ANTI_INERCIA.name,
     val maxVolumePercent: Int = 100,
     val vibrateEnabled: Boolean = true,
     val challengeTypeName: String = WakeChallengeType.DESLIZAR.name,
@@ -23,8 +23,7 @@ data class AlarmEntity(
     val skipUntilMillis: Long = 0L
 ) {
     val soundProfile: SoundProfile
-        get() = runCatching { SoundProfile.valueOf(soundProfileName) }
-            .getOrDefault(SoundProfile.AMANHECER_HARMONICO)
+        get() = SoundProfile.fromStoredName(soundProfileName)
 
     val challengeType: WakeChallengeType
         get() = runCatching { WakeChallengeType.valueOf(challengeTypeName) }

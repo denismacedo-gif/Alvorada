@@ -121,8 +121,8 @@ class AlarmRepository(
                 isEnabled = true,
                 repeatDaysBitmask = DayMask.WEEKDAYS,
                 windowMinutes = 30,
-                soundProfileName = SoundProfile.AMANHECER_HARMONICO.name,
-                maxVolumePercent = 95,
+                soundProfileName = SoundProfile.MELODIA_ANTI_INERCIA.name,
+                maxVolumePercent = 100,
                 vibrateEnabled = true,
                 challengeTypeName = WakeChallengeType.DESLIZAR.name
             )

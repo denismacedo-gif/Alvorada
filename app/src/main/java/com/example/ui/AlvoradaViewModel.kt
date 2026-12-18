@@ -28,6 +28,11 @@ import com.example.data.WakeSessionEntity
 import com.example.sleep.ActiveSleepAuditState
 import com.example.sleep.SleepAudioMonitorService
 import com.example.sleep.SleepAuditStateBus
+import com.example.sleep.SleepInductorService
+import com.example.sleep.SleepInductorSound
+import com.example.sleep.SleepInductorState
+import com.example.sleep.SleepInductorStateBus
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -73,6 +78,7 @@ class AlvoradaViewModel(application: Application) : AndroidViewModel(application
 
     val activeWakeState: StateFlow<ActiveWakeState?> = AlarmStateBus.activeWakeState
     val activeSleepAudit: StateFlow<ActiveSleepAuditState?> = SleepAuditStateBus.state
+    val sleepInductorState: StateFlow<SleepInductorState> = SleepInductorStateBus.state
 
     private val baseDataFlow = combine(
         repository.alarms,
@@ -169,6 +175,24 @@ class AlvoradaViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun testSmartwatchVibrationDelayed(
+        delaySeconds: Int = 5,
+        onTick: (Int) -> Unit = {},
+        onResult: (WatchVibrationResult?) -> Unit
+    ) {
+        viewModelScope.launch {
+            for (sec in delaySeconds downTo 1) {
+                onTick(sec)
+                delay(1000L)
+            }
+            onTick(0)
+            val prefs = preferencesRepo.preferences.first()
+            val result = smartwatchBridge.testWatchVibration(prefs.preferredWatchAddress)
+            _watchRefreshTick.value += 1
+            onResult(result)
+        }
+    }
+
     suspend fun getAlarm(id: Long): AlarmEntity? = repository.getAlarmById(id)
 
     fun observeSleepEvents(sessionId: Long): Flow<List<SleepSoundEventEntity>> =
@@ -234,6 +258,24 @@ class AlvoradaViewModel(application: Application) : AndroidViewModel(application
         SleepAudioMonitorService.stop(context)
     }
 
+    fun startSleepInductor(context: Context, sound: SleepInductorSound, volumeFraction: Float) {
+        stopSoundPreview()
+        SleepInductorService.start(context, sound, volumeFraction)
+    }
+
+    fun updateSleepInductorVolume(context: Context, volumeFraction: Float) {
+        val current = SleepInductorStateBus.state.value
+        val clamped = volumeFraction.coerceIn(0.10f, 1.0f)
+        SleepInductorStateBus.update(current.copy(volumeFraction = clamped))
+        if (current.isPlaying) {
+            SleepInductorService.updateVolume(context, clamped)
+        }
+    }
+
+    fun stopSleepInductor(context: Context) {
+        SleepInductorService.stop(context)
+    }
+
     fun clearSleepAuditHistory() {
         viewModelScope.launch {
             repository.clearSleepAuditHistory()
@@ -244,8 +286,8 @@ class AlvoradaViewModel(application: Application) : AndroidViewModel(application
         if (_previewingSound.value == profile) {
             stopSoundPreview()
         } else {
-            previewPlayer.start(profile, initialVolume = 0.42f)
-            previewPlayer.updateProgress(0.42f, 0.65f)
+            previewPlayer.start(profile, initialVolume = 0.50f, enableAlarmBooster = false)
+            previewPlayer.updateProgress(0.50f, 0.70f)
             _previewingSound.value = profile
         }
     }

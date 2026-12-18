@@ -229,15 +229,23 @@ fun WakeUpScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val phaseLabel = when (displayState.phase) {
-                    WakePhase.GENTLE_START -> stringResource(R.string.wake_phase_gentle)
-                    WakePhase.DAWN_TRANSITION -> stringResource(R.string.wake_phase_dawn)
-                    WakePhase.FULL_AWAKENING -> stringResource(R.string.wake_phase_full)
+                val phaseLabel = if (displayState.isPostWindowMaxPhase) {
+                    stringResource(R.string.wake_phase_max_safety)
+                } else {
+                    when (displayState.phase) {
+                        WakePhase.GENTLE_START -> stringResource(R.string.wake_phase_gentle)
+                        WakePhase.DAWN_TRANSITION -> stringResource(R.string.wake_phase_dawn)
+                        WakePhase.FULL_AWAKENING -> stringResource(R.string.wake_phase_full)
+                    }
                 }
-                val phaseTint = when (displayState.phase) {
-                    WakePhase.GENTLE_START -> HorizonTeal
-                    WakePhase.DAWN_TRANSITION -> DawnCoral
-                    WakePhase.FULL_AWAKENING -> DawnGold
+                val phaseTint = if (displayState.isPostWindowMaxPhase) {
+                    DawnAmber
+                } else {
+                    when (displayState.phase) {
+                        WakePhase.GENTLE_START -> HorizonTeal
+                        WakePhase.DAWN_TRANSITION -> DawnCoral
+                        WakePhase.FULL_AWAKENING -> DawnGold
+                    }
                 }
 
                 Row(
@@ -336,7 +344,7 @@ fun WakeUpScreen(
                     color = StarlightWhite
                 )
                 Text(
-                    text = "Alvo ${"%02d:%02d".format(displayState.targetHour, displayState.targetMinute)} • Janela de ${displayState.windowMinutes} min",
+                    text = "Alvo ${"%02d:%02d".format(displayState.targetHour, displayState.targetMinute)} • Janela ${displayState.windowMinutes} min (+30 min máx.)",
                     style = MaterialTheme.typography.bodyMedium,
                     color = StarlightWhite.copy(alpha = 0.8f)
                 )
@@ -361,10 +369,15 @@ fun WakeUpScreen(
                             val countdown = "%02d:%02d".format(mins, secs)
 
                             Text(
-                                text = if (displayState.isRinging) {
-                                    "Etapa ${displayState.currentStage}/${displayState.totalStages} • Tocando ($countdown)"
-                                } else {
-                                    "Pausa ${displayState.autoPauseMinutes} min • Volta em $countdown"
+                                text = when {
+                                    displayState.isPostWindowMaxPhase && displayState.isRinging ->
+                                        "Reforço +${displayState.extraMaxCycle} • Tocando ($countdown)"
+                                    displayState.isPostWindowMaxPhase ->
+                                        "Soneca 3 min (Máximo) • Volta em $countdown"
+                                    displayState.isRinging ->
+                                        "Etapa ${displayState.currentStage}/${displayState.totalStages} • Tocando ($countdown)"
+                                    else ->
+                                        "Pausa ${displayState.autoPauseMinutes} min • Volta em $countdown"
                                 },
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (displayState.isRinging) StarlightWhite else HorizonTeal
@@ -381,10 +394,11 @@ fun WakeUpScreen(
                                 )
                                 Text(
                                     text = if (displayState.isRinging) {
+                                        val boostSuffix = if (displayState.boosterActive) " +Booster" else ""
                                         if (displayState.systemVolumeAdjusted) {
-                                            "${displayState.currentVolumePercent}% • Sist. ${displayState.systemVolumeStep}/${displayState.systemVolumeMaxStep}"
+                                            "${displayState.currentVolumePercent}%$boostSuffix • Sist. ${displayState.systemVolumeStep}/${displayState.systemVolumeMaxStep}"
                                         } else {
-                                            "${displayState.currentVolumePercent}%"
+                                            "${displayState.currentVolumePercent}%$boostSuffix"
                                         }
                                     } else {
                                         "Próx. ${displayState.nextStageVolumePercent}%"

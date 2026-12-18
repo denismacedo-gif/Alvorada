@@ -33,13 +33,19 @@ data class ActiveWakeState(
     val autoPauseMinutes: Int = 5,
     val phaseRemainingSeconds: Int = 60,
     val nextStageVolumePercent: Int = 34,
-    val nextStageElapsedMillis: Long = 0L
+    val nextStageElapsedMillis: Long = 0L,
+    val isPostWindowMaxPhase: Boolean = false,
+    val extraMaxCycle: Int = 0,
+    val boosterActive: Boolean = false
 ) {
     val currentVolumePercent: Int
         get() = (volumeFraction * 100f).toInt().coerceIn(1, 100)
 
     val simulatedElapsedMinutes: Int
-        get() = ((progress * windowMinutes).toInt()).coerceIn(0, windowMinutes)
+        get() = ((elapsedMillis / 60_000L).toInt()).coerceIn(
+            0,
+            windowMinutes + ProgressiveVolumeCurve.MAX_PHASE_EXTENSION_MINUTES
+        )
 }
 
 object AlarmStateBus {

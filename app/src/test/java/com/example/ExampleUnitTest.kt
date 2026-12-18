@@ -124,17 +124,29 @@ class ExampleUnitTest {
 
         val ready = SmartwatchStatus(
             availability = WatchAvailability.READY,
-            activeWatch = PairedWatchDevice("Galaxy Watch6", "AA:BB:CC:DD:EE:FF", isConnected = true, isWearableClass = true)
+            activeWatch = PairedWatchDevice("Galaxy Watch6", "AA:BB:CC:DD:EE:FF", isConnected = true, isWearableClass = true),
+            hasNotificationPermission = true
         )
-        val btOff = SmartwatchStatus(
+        val btOffNoNotif = SmartwatchStatus(
             availability = WatchAvailability.BLUETOOTH_OFF,
-            activeWatch = PairedWatchDevice("Galaxy Watch6", "AA:BB:CC:DD:EE:FF", isConnected = false, isWearableClass = true)
+            activeWatch = PairedWatchDevice("Galaxy Watch6", "AA:BB:CC:DD:EE:FF", isConnected = false, isWearableClass = true),
+            hasNotificationPermission = false
         )
-        val noWatch = SmartwatchStatus(availability = WatchAvailability.NO_WATCH_PAIRED, activeWatch = null)
+        val noWatchNoNotif = SmartwatchStatus(
+            availability = WatchAvailability.NO_WATCH_PAIRED,
+            activeWatch = null,
+            hasNotificationPermission = false
+        )
+        val noWatchWithNotifBridge = SmartwatchStatus(
+            availability = WatchAvailability.NO_WATCH_PAIRED,
+            activeWatch = null,
+            hasNotificationPermission = true
+        )
 
         assertTrue(ready.canSendVibration)
-        assertFalse(btOff.canSendVibration)
-        assertFalse(noWatch.canSendVibration)
+        assertFalse(btOffNoNotif.canSendVibration)
+        assertFalse(noWatchNoNotif.canSendVibration)
+        assertTrue(noWatchWithNotifBridge.canSendVibration)
 
         val result = com.example.alarm.WatchVibrationResult(
             watchName = "Galaxy Watch6",
@@ -221,9 +233,69 @@ class ExampleUnitTest {
         assertEquals(1, stage2Start.stageIndex)
         assertTrue(stage2Start.volumeFraction > startRing.volumeFraction)
 
-        // At 30:00 -> Final stage reaches 100%
+        // At 30:00 -> Target time reached: enters Phase 2 max-volume cycle at 100% for 1 min
         val finalStage = ProgressiveVolumeCurve.computeSteppedState(30 * 60_000L, 30, 100)
         assertTrue(finalStage.isRinging)
+        assertTrue(finalStage.isPostWindowMaxPhase)
         assertEquals(1.0f, finalStage.volumeFraction, 0.0001f)
+        assertEquals(3, finalStage.pauseMinutes)
+
+        // At 31:00..33:59 -> 3-minute pause between max-volume bursts
+        val phase2Pause = ProgressiveVolumeCurve.computeSteppedState(32 * 60_000L, 30, 100)
+        assertFalse(phase2Pause.isRinging)
+        assertTrue(phase2Pause.isPostWindowMaxPhase)
+        assertEquals(3, phase2Pause.pauseMinutes)
+        assertEquals(1.0f, phase2Pause.volumeFraction, 0.0001f)
+
+        // At 34:00 -> second 1-minute ring at 100% max volume (1 + 3 min stride)
+        val phase2Burst2 = ProgressiveVolumeCurve.computeSteppedState(34 * 60_000L, 30, 100)
+        assertTrue(phase2Burst2.isRinging)
+        assertTrue(phase2Burst2.isPostWindowMaxPhase)
+        assertEquals(2, phase2Burst2.extraMaxCycle)
+        assertEquals(1.0f, phase2Burst2.volumeFraction, 0.0001f)
+
+        // Still active at 58:30 (inside final 1-min ring before 60-min 1h limit)
+        val nearEnd = ProgressiveVolumeCurve.computeSteppedState(58 * 60_000L + 30_000L, 30, 100)
+        assertTrue(nearEnd.isRinging)
+        assertFalse(nearEnd.isExpired)
+        assertEquals(1.0f, nearEnd.volumeFraction, 0.0001f)
+
+        // At 60:00 (1 hour total for 30-min window) -> expires cleanly
+        val expiredAt1h = ProgressiveVolumeCurve.computeSteppedState(60 * 60_000L, 30, 100)
+        assertTrue(expiredAt1h.isExpired)
+        assertFalse(expiredAt1h.isRinging)
+    }
+
+    @Test
+    fun `wake sound profiles include traditional plus 3 scientific options and legacy fallback`() {
+        val entries = com.example.data.SoundProfile.entries
+        assertEquals(4, entries.size)
+        assertEquals(com.example.data.SoundProfile.SOM_SISTEMA, entries[0])
+        assertEquals(
+            com.example.data.SoundProfile.MELODIA_ANTI_INERCIA,
+            com.example.data.SoundProfile.fromStoredName("AMANHECER_HARMONICO")
+        )
+        assertEquals(
+            com.example.data.SoundProfile.PULSO_CIENTIFICO_520HZ,
+            com.example.data.SoundProfile.fromStoredName("CHUVA_TORRENCIAL")
+        )
+        assertEquals(
+            com.example.data.SoundProfile.CORO_DESPERTAR_CIRCADIANO,
+            com.example.data.SoundProfile.fromStoredName("CORO_PASSAROS")
+        )
+    }
+
+    @Test
+    fun `sleep inductor exposes 4 scientific sounds with 1-hour default duration`() {
+        val sounds = com.example.sleep.SleepInductorSound.entries
+        assertEquals(4, sounds.size)
+        assertTrue(sounds.contains(com.example.sleep.SleepInductorSound.RUIDO_BRANCO))
+        assertTrue(sounds.contains(com.example.sleep.SleepInductorSound.CHUVA_FORTE))
+        assertTrue(sounds.contains(com.example.sleep.SleepInductorSound.ONDAS_MAR))
+        assertTrue(sounds.contains(com.example.sleep.SleepInductorSound.FREQUENCIA_SONO))
+
+        val initial = com.example.sleep.SleepInductorState()
+        assertEquals(3600L, initial.durationSeconds)
+        assertEquals(3600L, initial.remainingSeconds)
     }
 }

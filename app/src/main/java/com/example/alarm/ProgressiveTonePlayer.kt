@@ -8,12 +8,14 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import com.example.data.SoundProfile
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.math.tanh
 import kotlin.random.Random
 
 class ProgressiveTonePlayer(private val context: Context) {
@@ -23,18 +25,33 @@ class ProgressiveTonePlayer(private val context: Context) {
     @Volatile
     private var currentProgress: Float = 0f
 
+    @Volatile
+    private var boosterEnabled: Boolean = false
+
+    @Volatile
+    private var boosterAttached: Boolean = false
+
     private val isPlaying = AtomicBoolean(false)
     private var renderThread: Thread? = null
     @Volatile
     private var activeAudioTrack: AudioTrack? = null
     private var mediaPlayer: MediaPlayer? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var focusRequest: AudioFocusRequest? = null
 
-    fun start(profile: SoundProfile, initialVolume: Float = 0.04f) {
+    fun isBoosterActive(): Boolean = boosterEnabled && boosterAttached
+
+    fun start(
+        profile: SoundProfile,
+        initialVolume: Float = 0.04f,
+        enableAlarmBooster: Boolean = false
+    ) {
         stop()
         currentVolume = initialVolume.coerceIn(0.01f, 1f)
         currentProgress = 0f
+        boosterEnabled = enableAlarmBooster
+        boosterAttached = false
         isPlaying.set(true)
         requestAlarmAudioFocus()
 
@@ -56,10 +73,15 @@ class ProgressiveTonePlayer(private val context: Context) {
                 player.setVolume(currentVolume, currentVolume)
             }
         }
+        updateBoosterGain(currentVolume)
     }
 
     fun stop() {
         isPlaying.set(false)
+        boosterEnabled = false
+        boosterAttached = false
+        releaseBooster()
+
         val track = activeAudioTrack
         activeAudioTrack = null
         track?.let {
@@ -79,6 +101,44 @@ class ProgressiveTonePlayer(private val context: Context) {
         }
         mediaPlayer = null
         abandonAlarmAudioFocus()
+    }
+
+    private fun attachBooster(audioSessionId: Int) {
+        if (!boosterEnabled || audioSessionId == AudioManager.ERROR) return
+        releaseBooster()
+        runCatching {
+            val enhancer = LoudnessEnhancer(audioSessionId)
+            enhancer.enabled = true
+            loudnessEnhancer = enhancer
+            boosterAttached = true
+            updateBoosterGain(currentVolume)
+        }.onFailure {
+            boosterAttached = false
+        }
+    }
+
+    private fun updateBoosterGain(volumeFraction: Float) {
+        val enhancer = loudnessEnhancer ?: return
+        if (!boosterEnabled) return
+        runCatching {
+            // Keep whispered start gentle; ramp system gain cleanly up to +950 mB (+9.5 dB) toward 100%
+            val boostRatio = ((volumeFraction - 0.25f) / 0.75f).coerceIn(0f, 1f)
+            val targetGainMb = (boostRatio * MAX_ALARM_BOOST_MB).toInt()
+            enhancer.setTargetGain(targetGainMb)
+            enhancer.enabled = targetGainMb > 0
+        }
+    }
+
+    private fun releaseBooster() {
+        val enhancer = loudnessEnhancer
+        loudnessEnhancer = null
+        boosterAttached = false
+        enhancer?.let {
+            runCatching {
+                it.enabled = false
+                it.release()
+            }
+        }
     }
 
     private fun requestAlarmAudioFocus() {
@@ -138,6 +198,7 @@ class ProgressiveTonePlayer(private val context: Context) {
                 isLooping = true
                 prepare()
                 setVolume(currentVolume, currentVolume)
+                attachBooster(audioSessionId)
                 start()
             }
             mediaPlayer = player
@@ -147,7 +208,7 @@ class ProgressiveTonePlayer(private val context: Context) {
 
     private fun createAudioTrackWithFallback(): Pair<AudioTrack, Int>? {
         val bufferSamples = 2048
-        val candidateRates = intArrayOf(22050, 44100, 48000)
+        val candidateRates = intArrayOf(44100, 48000, 22050)
         for (rate in candidateRates) {
             val minBufBytes = AudioTrack.getMinBufferSize(
                 rate,
@@ -224,11 +285,9 @@ class ProgressiveTonePlayer(private val context: Context) {
             }
 
             val u = notePos.toDouble() / currentSyllableSamples.toDouble()
-            // Raised-sine envelope guarantees smooth attack and decay without clicks
             val env = sin(PI * u.coerceIn(0.0, 1.0))
             val smoothEnv = env * env
 
-            // Arched / sweeping bird whistle + natural vibrato trill
             val timeSec = notePos.toDouble() / sampleRate.toDouble()
             val arch = sin(PI * u)
             val instFreq = (baseFreq + phraseBaseOffset + sweepHz * arch +
@@ -237,8 +296,7 @@ class ProgressiveTonePlayer(private val context: Context) {
             phase += 2.0 * PI * instFreq / sampleRate.toDouble()
             if (phase > 2.0 * PI) phase -= 2.0 * PI
 
-            // Soft fundamental whistle + gentle 2nd harmonic warmth
-            val sample = (sin(phase) * 0.85 + sin(phase * 2.0) * 0.15) * smoothEnv
+            val sample = (sin(phase) * 0.82 + sin(phase * 2.0) * 0.18) * smoothEnv
 
             notePos++
             if (notePos >= currentSyllableSamples) {
@@ -249,7 +307,7 @@ class ProgressiveTonePlayer(private val context: Context) {
                 } else {
                     notesLeftInPhrase = 2 + rng.nextInt(4)
                     phraseBaseOffset = (rng.nextDouble() - 0.5) * 320.0
-                    delayRemaining = (sampleRate * (0.22 + rng.nextDouble() * 0.95)).toInt()
+                    delayRemaining = (sampleRate * (0.18 + rng.nextDouble() * 0.72)).toInt()
                 }
             }
 
@@ -263,38 +321,34 @@ class ProgressiveTonePlayer(private val context: Context) {
         val sampleRate = created.second
         val bufferSamples = 2048
         activeAudioTrack = audioTrack
+        attachBooster(audioTrack.audioSessionId)
 
         renderThread = Thread {
             val pcm = ShortArray(bufferSamples)
             var sampleIndex = 0L
             var smoothVol = currentVolume
             val rng = Random(42)
-            val pentatonic = doubleArrayOf(261.63, 329.63, 392.00, 493.88, 587.33, 659.25)
 
-            // Torrential rain DSP state (3-tap pink filter + rumble + droplet splashes)
-            var b0 = 0.0
-            var b1 = 0.0
-            var b2 = 0.0
-            var rainRumble = 0.0
-            var dropEnvA = 0.0
-            var dropFreqA = 900.0
-            var dropPhaseA = 0.0
-            var dropEnvB = 0.0
-            var dropFreqB = 1350.0
-            var dropPhaseB = 0.0
+            // McFarlane et al. (2020) ~108 BPM melodic contour anchored around 500 Hz
+            val melodyNotes = doubleArrayOf(
+                440.00, 493.88, 554.37, 659.25,
+                880.00, 659.25, 554.37, 523.25
+            )
+            val melodyStepSec = 60.0 / 216.0 // 108 BPM eighth-note drive (~0.278s)
 
-            // Dawn chorus: 7 staggered bird voices singing together
+            // Dawn chorus in ear-canal peak resonance band (1.9 - 3.8 kHz)
             val birdChorus = listOf(
-                BirdVoice(sampleRate, 1920.0, +420.0, 22.0, 95.0, (sampleRate * 0.14).toInt(), (sampleRate * 0.07).toInt(), 0, 0.0f, rng),
-                BirdVoice(sampleRate, 2380.0, -360.0, 28.0, 120.0, (sampleRate * 0.11).toInt(), (sampleRate * 0.06).toInt(), (sampleRate * 0.08).toInt(), 0.0f, rng),
-                BirdVoice(sampleRate, 2860.0, +580.0, 19.0, 80.0, (sampleRate * 0.16).toInt(), (sampleRate * 0.08).toInt(), (sampleRate * 0.18).toInt(), 0.0f, rng),
-                BirdVoice(sampleRate, 3320.0, -480.0, 32.0, 140.0, (sampleRate * 0.09).toInt(), (sampleRate * 0.05).toInt(), (sampleRate * 0.25).toInt(), 0.15f, rng),
-                BirdVoice(sampleRate, 2610.0, +340.0, 25.0, 110.0, (sampleRate * 0.13).toInt(), (sampleRate * 0.07).toInt(), (sampleRate * 0.35).toInt(), 0.28f, rng),
-                BirdVoice(sampleRate, 3780.0, +520.0, 35.0, 150.0, (sampleRate * 0.10).toInt(), (sampleRate * 0.06).toInt(), (sampleRate * 0.42).toInt(), 0.40f, rng),
-                BirdVoice(sampleRate, 2140.0, -290.0, 17.0, 75.0, (sampleRate * 0.18).toInt(), (sampleRate * 0.09).toInt(), (sampleRate * 0.12).toInt(), 0.50f, rng)
+                BirdVoice(sampleRate, 1950.0, +420.0, 22.0, 95.0, (sampleRate * 0.14).toInt(), (sampleRate * 0.06).toInt(), 0, 0.0f, rng),
+                BirdVoice(sampleRate, 2400.0, -350.0, 28.0, 120.0, (sampleRate * 0.11).toInt(), (sampleRate * 0.05).toInt(), (sampleRate * 0.07).toInt(), 0.0f, rng),
+                BirdVoice(sampleRate, 2880.0, +560.0, 19.0, 80.0, (sampleRate * 0.15).toInt(), (sampleRate * 0.07).toInt(), (sampleRate * 0.14).toInt(), 0.0f, rng),
+                BirdVoice(sampleRate, 3340.0, -460.0, 32.0, 135.0, (sampleRate * 0.09).toInt(), (sampleRate * 0.05).toInt(), (sampleRate * 0.22).toInt(), 0.0f, rng),
+                BirdVoice(sampleRate, 2630.0, +340.0, 25.0, 110.0, (sampleRate * 0.13).toInt(), (sampleRate * 0.06).toInt(), (sampleRate * 0.30).toInt(), 0.15f, rng),
+                BirdVoice(sampleRate, 3760.0, +500.0, 34.0, 145.0, (sampleRate * 0.10).toInt(), (sampleRate * 0.05).toInt(), (sampleRate * 0.18).toInt(), 0.25f, rng),
+                BirdVoice(sampleRate, 2180.0, -290.0, 18.0, 75.0, (sampleRate * 0.17).toInt(), (sampleRate * 0.08).toInt(), (sampleRate * 0.10).toInt(), 0.35f, rng)
             )
 
             val played = runCatching {
+                audioTrack.setVolume(1.0f)
                 audioTrack.play()
                 true
             }.getOrDefault(false)
@@ -308,69 +362,67 @@ class ProgressiveTonePlayer(private val context: Context) {
                     val t = sampleIndex.toDouble() / sampleRate.toDouble()
 
                     val sampleValue = when (profile) {
-                        SoundProfile.AMANHECER_HARMONICO, SoundProfile.SOM_SISTEMA -> {
-                            val cyclePos = t % 6.0
-                            val noteIdx = ((t / 1.5).toInt()) % pentatonic.size
-                            val freq = pentatonic[noteIdx]
-                            val noteTime = t % 1.5
-                            val env = (1.0 - exp(-noteTime * 8.0)) * exp(-noteTime * 1.4)
-                            val shimmer = sin(2.0 * PI * freq * t) * 0.55 +
-                                sin(2.0 * PI * (freq * 2.0) * t) * (0.15 + 0.15 * progress)
-                            val pad = sin(2.0 * PI * 130.81 * t) * 0.25 +
-                                sin(2.0 * PI * 196.00 * t) * 0.20 +
-                                sin(2.0 * PI * 246.94 * t) * 0.12
-                            val breath = 0.65 + 0.35 * sin(2.0 * PI * (cyclePos / 6.0))
-                            (shimmer * env * 0.65 + pad * breath * 0.35)
+                        // Bruck et al. (Journal of Sleep Research): 520 Hz odd-harmonic T-3 pulse
+                        // Proven lowest Auditory Arousal Threshold (AAT) during deep slow-wave sleep
+                        SoundProfile.PULSO_CIENTIFICO_520HZ -> {
+                            val cycleT = t % 2.4
+                            val pulseEnv = when {
+                                cycleT < 0.38 -> raisedPulseEnvelope(cycleT / 0.38)
+                                cycleT in 0.50..0.88 -> raisedPulseEnvelope((cycleT - 0.50) / 0.38)
+                                cycleT in 1.00..1.38 -> raisedPulseEnvelope((cycleT - 1.00) / 0.38)
+                                else -> 0.0
+                            }
+                            val h1 = sin(2.0 * PI * 520.0 * t) * 0.72
+                            val h3 = sin(2.0 * PI * 1560.0 * t) * (0.28 + 0.12 * progress)
+                            val h5 = sin(2.0 * PI * 2600.0 * t) * (0.12 + 0.10 * progress)
+                            val subWarmth = sin(2.0 * PI * 260.0 * t) * 0.20
+                            val raw = (h1 + h3 + h5 + subWarmth) * pulseEnv
+                            softMaster(raw, drive = 1.95)
                         }
 
-                        SoundProfile.CHUVA_TORRENCIAL -> {
-                            val white = rng.nextDouble() * 2.0 - 1.0
-                            b0 = 0.99765 * b0 + white * 0.0990460
-                            b1 = 0.96300 * b1 + white * 0.2965164
-                            b2 = 0.57000 * b2 + white * 1.0526913
-                            val pink = (b0 + b1 + b2 + white * 0.1848) * 0.16
-                            rainRumble = rainRumble * 0.985 + white * 0.015
+                        // McFarlane et al. (2020 PLOS ONE): Rhythmic melodic contour around 500 Hz
+                        // Proven to reduce post-wake sleep inertia / grogginess
+                        SoundProfile.MELODIA_ANTI_INERCIA, SoundProfile.SOM_SISTEMA -> {
+                            val notePos = t / melodyStepSec
+                            val idx = notePos.toInt() % melodyNotes.size
+                            val noteT = (notePos - notePos.toInt()) * melodyStepSec
+                            val freq = melodyNotes[idx]
 
-                            // Organic wind & downpour swell
-                            val gust = 0.78 + 0.22 * sin(2.0 * PI * t * 0.11 + 0.45 * sin(2.0 * PI * t * 0.037))
+                            val attack = (1.0 - exp(-noteT * 52.0))
+                            val decay = exp(-noteT * 4.4)
+                            val env = attack * decay
 
-                            // Two overlapping droplet channels for dense torrential rain patter
-                            if (dropEnvA < 0.01 && rng.nextDouble() < (0.0018 + 0.0016 * progress)) {
-                                dropEnvA = 0.55 + rng.nextDouble() * 0.45
-                                dropFreqA = 680.0 + rng.nextDouble() * 950.0
-                            }
-                            if (dropEnvB < 0.01 && rng.nextDouble() < (0.0014 + 0.0015 * progress)) {
-                                dropEnvB = 0.45 + rng.nextDouble() * 0.45
-                                dropFreqB = 920.0 + rng.nextDouble() * 1100.0
-                            }
+                            val tone = sin(2.0 * PI * freq * t) * 0.65 +
+                                sin(2.0 * PI * (freq * 2.0) * t) * (0.24 + 0.14 * progress) +
+                                sin(2.0 * PI * (freq * 3.0) * t) * 0.10
 
-                            dropPhaseA += 2.0 * PI * dropFreqA / sampleRate.toDouble()
-                            dropPhaseB += 2.0 * PI * dropFreqB / sampleRate.toDouble()
-                            val dropMix = (sin(dropPhaseA) * 0.55 + white * 0.45) * dropEnvA * 0.26 +
-                                (sin(dropPhaseB) * 0.50 + white * 0.50) * dropEnvB * 0.22
-                            dropEnvA *= 0.9915
-                            dropEnvB *= 0.989
+                            // Warm rhythmic anchor chord pulsing in 4/4 beat
+                            val beatPhase = (t % (melodyStepSec * 2.0)) / (melodyStepSec * 2.0)
+                            val chordPulse = 0.45 + 0.55 * exp(-beatPhase * 3.0)
+                            val warmBed = (sin(2.0 * PI * 220.0 * t) * 0.30 +
+                                sin(2.0 * PI * 329.63 * t) * 0.24 +
+                                sin(2.0 * PI * 440.0 * t) * 0.20) * chordPulse
 
-                            val body = (pink * (0.72 + 0.35 * progress) + rainRumble * 1.35) * gust
-                            (body + dropMix * (0.65 + 0.35 * progress)).coerceIn(-1.0, 1.0)
+                            softMaster(tone * env * 0.85 + warmBed * 0.45, drive = 1.80)
                         }
 
-                        SoundProfile.CORO_PASSAROS -> {
-                            // Whisper-soft outdoor morning breeze bed
-                            val white = rng.nextDouble() * 2.0 - 1.0
-                            b0 = 0.995 * b0 + white * 0.005
-                            val breeze = b0 * 0.55
-
-                            // Sum all active songbird voices into a rich dawn chorus
+                        // Dual-band Circadian Awakening: 2-3.8 kHz bird chorus + 520 Hz harmonic pulse bed
+                        SoundProfile.CORO_DESPERTAR_CIRCADIANO -> {
                             var chorusSum = 0.0
                             for (voice in birdChorus) {
                                 chorusSum += voice.nextSample(progress)
                             }
-                            (breeze + chorusSum * 0.28).coerceIn(-1.0, 1.0)
+                            val pulseCycle = t % 2.0
+                            val bedEnv = if (pulseCycle < 0.85) raisedPulseEnvelope(pulseCycle / 0.85) else 0.15
+                            val lowAatBed = (sin(2.0 * PI * 520.0 * t) * 0.52 +
+                                sin(2.0 * PI * 780.0 * t) * 0.24 +
+                                sin(2.0 * PI * 1040.0 * t) * 0.18) * bedEnv
+
+                            softMaster(chorusSum * 0.45 + lowAatBed * 0.58, drive = 1.75)
                         }
                     }
 
-                    val scaled = (sampleValue * smoothVol * Short.MAX_VALUE * 0.85)
+                    val scaled = (sampleValue * smoothVol * Short.MAX_VALUE * 0.94)
                         .coerceIn(Short.MIN_VALUE.toDouble(), Short.MAX_VALUE.toDouble())
                     pcm[i] = scaled.toInt().toShort()
                     sampleIndex++
@@ -397,5 +449,24 @@ class ProgressiveTonePlayer(private val context: Context) {
             start()
         }
         return true
+    }
+
+    private fun raisedPulseEnvelope(u: Double): Double {
+        val edge = 0.10
+        return when {
+            u < 0.0 || u > 1.0 -> 0.0
+            u < edge -> 0.5 - 0.5 * kotlin.math.cos(PI * u / edge)
+            u > 1.0 - edge -> 0.5 - 0.5 * kotlin.math.cos(PI * (1.0 - u) / edge)
+            else -> 1.0
+        }
+    }
+
+    private fun softMaster(sample: Double, drive: Double): Double {
+        val norm = tanh(sample * drive) / tanh(drive)
+        return norm.coerceIn(-1.0, 1.0)
+    }
+
+    companion object {
+        private const val MAX_ALARM_BOOST_MB = 950
     }
 }

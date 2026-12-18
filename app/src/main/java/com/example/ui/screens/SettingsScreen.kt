@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -89,6 +90,7 @@ fun SettingsScreen(
     onRefreshWatches: () -> Unit,
     onSelectPreferredWatch: (String, String) -> Unit,
     onTestWatchVibration: ((WatchVibrationResult?) -> Unit) -> Unit,
+    onTestWatchVibrationDelayed: (onTick: (Int) -> Unit, onResult: (WatchVibrationResult?) -> Unit) -> Unit,
     onSetSystemAlarmVolumeStep: (Int) -> Unit,
     onToggleOverrideSystemVolume: (Boolean) -> Unit,
     onToggleRestoreSystemVolume: (Boolean) -> Unit,
@@ -103,6 +105,7 @@ fun SettingsScreen(
 ) {
     var watchTestFeedback by remember { mutableStateOf<String?>(null) }
     var watchTesting by remember { mutableStateOf(false) }
+    var watchCountdownSeconds by remember { mutableStateOf(0) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -185,17 +188,33 @@ fun SettingsScreen(
                         if (preferences.smartwatchSyncEnabled) {
                             val statusText = when (smartwatchStatus.availability) {
                                 WatchAvailability.NO_BLUETOOTH_HARDWARE ->
-                                    "Aparelho sem suporte a Bluetooth. Os alarmes tocarão normalmente no celular."
+                                    if (smartwatchStatus.hasNotificationPermission) {
+                                        "Ponte de notificações ativa (funciona igual às notificações padrão do celular)."
+                                    } else {
+                                        "Aparelho sem suporte a Bluetooth. Libere notificações se usar ponte externa."
+                                    }
                                 WatchAvailability.MISSING_PERMISSION ->
-                                    "Autorize o acesso a dispositivos próximos para detectar seu smartwatch pareado."
+                                    if (smartwatchStatus.hasNotificationPermission) {
+                                        "Ponte de notificações pronta! (Opcional: autorize dispositivos próximos para exibir o nome do relógio.)"
+                                    } else {
+                                        "Autorize notificações e dispositivos próximos para enviar vibrações ao smartwatch."
+                                    }
                                 WatchAvailability.BLUETOOTH_OFF ->
-                                    "Bluetooth desligado. O comando ao relógio será enviado automaticamente quando estiver ligado."
+                                    if (smartwatchStatus.hasNotificationPermission) {
+                                        "Ponte de notificações ativa (o Bluetooth direto do sistema parece desligado)."
+                                    } else {
+                                        "Bluetooth desligado e notificações bloqueadas. Ative um deles para vibrar o relógio."
+                                    }
                                 WatchAvailability.NO_WATCH_PAIRED ->
-                                    "Nenhum smartwatch detectado no momento. Pareie seu relógio nas configurações do Android."
+                                    if (smartwatchStatus.hasNotificationPermission) {
+                                        "Pronto via ponte de notificações do Android (funciona para qualquer smartwatch conectado ao app do fabricante)."
+                                    } else {
+                                        "Nenhum smartwatch pareado encontrado e notificações bloqueadas."
+                                    }
                                 WatchAvailability.READY -> {
                                     val w = smartwatchStatus.activeWatch!!
                                     val conn = if (w.isConnected) "Conectado (GATT ativo)" else "Pareado no Bluetooth"
-                                    "Alvo: ${w.name} • $conn"
+                                    "Alvo: ${w.name} • $conn • Ponte de notificação ativa"
                                 }
                             }
 
@@ -318,29 +337,17 @@ fun SettingsScreen(
                             OutlinedButton(
                                 onClick = {
                                     watchTesting = true
-                                    watchTestFeedback = "Tentando conexão BLE e ponte de notificação..."
+                                    watchCountdownSeconds = 0
+                                    watchTestFeedback = "Enviando alerta de notificação e pulso BLE..."
                                     onTestWatchVibration { result ->
                                         watchTesting = false
-                                        watchTestFeedback = when {
-                                            result == null ->
-                                                "Smartwatch indisponível ou Bluetooth desconectado."
-                                            result.bleGattSent && result.notificationSent ->
-                                                "Vibração direta via Bluetooth LE + ponte de notificação enviadas para ${result.watchName}!"
-                                            result.bleGattSent ->
-                                                "Comando direto via Bluetooth LE enviado para ${result.watchName}!"
-                                            result.notificationSent ->
-                                                "Ponte de notificação enviada para ${result.watchName}. Este modelo não aceitou comando direto BLE (0x1802/0x1811); ative as notificações do Alvorada no app do relógio (Galaxy Wearable, Zepp, Mi Fitness, Garmin ou Wear OS) e teste com a tela do celular apagada."
-                                            !result.notificationsEnabled ->
-                                                "O relógio não respondeu ao BLE direto e as notificações do Alvorada estão bloqueadas. Libere as notificações acima."
-                                            else ->
-                                                "Não foi possível enviar vibração para ${result.watchName}. Verifique se ele está conectado no app do relógio."
-                                        }
+                                        watchTestFeedback = formatWatchTestFeedback(result)
                                     }
                                 },
                                 enabled = smartwatchStatus.canSendVibration && !watchTesting,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("test_watch_vibration_button"),
                                 border = BorderStroke(
                                     1.dp,
@@ -355,8 +362,51 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = if (watchTesting) "Testando conexão com relógio..." else "Testar vibração no relógio",
+                                    text = if (watchTesting && watchCountdownSeconds == 0) {
+                                        "Enviando alerta ao relógio..."
+                                    } else {
+                                        "Testar vibração no relógio"
+                                    },
                                     color = if (smartwatchStatus.canSendVibration) HorizonTeal else MoonlitGray
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    watchTesting = true
+                                    watchCountdownSeconds = 5
+                                    watchTestFeedback = "Apague ou bloqueie a tela do celular agora! Disparando em 5s..."
+                                    onTestWatchVibrationDelayed(
+                                        { sec ->
+                                            watchCountdownSeconds = sec
+                                            if (sec > 0) {
+                                                watchTestFeedback = "Apague ou bloqueie a tela do celular agora! Disparando em ${sec}s..."
+                                            }
+                                        },
+                                        { result ->
+                                            watchTesting = false
+                                            watchCountdownSeconds = 0
+                                            watchTestFeedback = formatWatchTestFeedback(result)
+                                        }
+                                    )
+                                },
+                                enabled = smartwatchStatus.canSendVibration && !watchTesting,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("test_watch_screen_off_button"),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (smartwatchStatus.canSendVibration) DawnAmber.copy(alpha = 0.7f) else MidnightBorder
+                                )
+                            ) {
+                                Text(
+                                    text = if (watchCountdownSeconds > 0) {
+                                        "Bloqueie a tela... (${watchCountdownSeconds}s)"
+                                    } else {
+                                        "Testar com tela apagada (5s)"
+                                    },
+                                    color = if (smartwatchStatus.canSendVibration) DawnAmber else MoonlitGray
                                 )
                             }
 
@@ -369,7 +419,7 @@ fun SettingsScreen(
                             }
 
                             Text(
-                                text = "Dica: relógios como Galaxy Watch, Wear OS, Amazfit (Zepp), Xiaomi (Mi Fitness) e Garmin só vibram por ponte se o Alvorada estiver liberado nas notificações do app do relógio (e muitos silenciam alertas enquanto a tela do celular está ligada).",
+                                text = "O despertador agora envia uma notificação padrão de alta prioridade antes de acender a tela — exatamente como notificações de mensagens. Ative o Alvorada nas notificações do app do relógio (Galaxy Wearable, Zepp, Mi Fitness, Garmin ou Wear OS).",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MoonlitGray
                             )
@@ -785,5 +835,22 @@ private fun ReliabilityRow(
                 color = SuccessSage
             )
         }
+    }
+}
+
+private fun formatWatchTestFeedback(result: WatchVibrationResult?): String {
+    return when {
+        result == null ->
+            "Ative as notificações do Alvorada ou conecte um smartwatch pareado para testar a vibração."
+        result.bleGattSent && result.notificationSent ->
+            "Vibração direta via Bluetooth LE + notificação padrão enviadas para ${result.watchName}!"
+        result.bleGattSent ->
+            "Comando direto via Bluetooth LE enviado para ${result.watchName}!"
+        result.notificationSent ->
+            "Notificação padrão com alerta vibratório enviada! Se o relógio não vibrou com a tela ligada, teste com a tela apagada (5s) ou ative o Alvorada nas notificações do app do relógio (Galaxy Wearable, Zepp, Mi Fitness, Garmin ou Wear OS)."
+        !result.notificationsEnabled ->
+            "As notificações do Alvorada estão desativadas. Libere as notificações acima para enviar alertas ao relógio."
+        else ->
+            "Não foi possível enviar alerta para ${result.watchName}. Verifique a conexão no app do relógio."
     }
 }

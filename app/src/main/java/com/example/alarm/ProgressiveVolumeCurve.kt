@@ -15,6 +15,10 @@ object ProgressiveVolumeCurve {
     private const val MIN_VOLUME_FRACTION = 0.04f
 
     const val RING_DURATION_MILLIS = 60_000L
+    const val MAX_PHASE_EXTENSION_MINUTES = 30
+    const val MAX_PHASE_EXTENSION_MILLIS = MAX_PHASE_EXTENSION_MINUTES * 60_000L
+    const val MAX_PHASE_PAUSE_MINUTES = 3
+    const val MAX_PHASE_STRIDE_MILLIS = RING_DURATION_MILLIS + MAX_PHASE_PAUSE_MINUTES * 60_000L
 
     data class SteppedWakeState(
         val stageIndex: Int,
@@ -24,7 +28,12 @@ object ProgressiveVolumeCurve {
         val pauseMinutes: Int,
         val phaseRemainingMillis: Long,
         val strideMillis: Long,
-        val nextStageVolumeFraction: Float
+        val nextStageVolumeFraction: Float,
+        val isPostWindowMaxPhase: Boolean = false,
+        val isExpired: Boolean = false,
+        val extraMaxCycle: Int = 0,
+        val nextStageElapsedMillis: Long = 0L,
+        val totalMaxDurationMillis: Long = 0L
     )
 
     fun autoPauseMinutesForWindow(windowMinutes: Int): Int = when {
@@ -56,9 +65,61 @@ object ProgressiveVolumeCurve {
         val pauseMillis = pauseMinutes * 60_000L
         val strideMillis = RING_DURATION_MILLIS + pauseMillis
         val windowMillis = windowMinutes.coerceAtLeast(1) * 60_000L
+        val totalMaxDurationMillis = windowMillis + MAX_PHASE_EXTENSION_MILLIS
         val totalStages = ((windowMillis / strideMillis).toInt() + 1).coerceAtLeast(2)
+        val maxFraction = (maxVolumePercent.coerceIn(10, 100) / 100f)
 
         val safeElapsed = elapsedMillis.coerceAtLeast(0L)
+
+        // End of full safety duration (progression window + 30 min max-volume = 1h for 30-min window)
+        if (safeElapsed >= totalMaxDurationMillis) {
+            return SteppedWakeState(
+                stageIndex = totalStages - 1,
+                totalStages = totalStages,
+                isRinging = false,
+                volumeFraction = maxFraction,
+                pauseMinutes = MAX_PHASE_PAUSE_MINUTES,
+                phaseRemainingMillis = 0L,
+                strideMillis = MAX_PHASE_STRIDE_MILLIS,
+                nextStageVolumeFraction = maxFraction,
+                isPostWindowMaxPhase = true,
+                isExpired = true,
+                extraMaxCycle = ((MAX_PHASE_EXTENSION_MILLIS / MAX_PHASE_STRIDE_MILLIS).toInt()).coerceAtLeast(1),
+                nextStageElapsedMillis = totalMaxDurationMillis,
+                totalMaxDurationMillis = totalMaxDurationMillis
+            )
+        }
+
+        // Phase 2: Post-progression 30-minute hold at 100% max volume (1 min ring + 3 min snooze pause)
+        if (safeElapsed >= windowMillis) {
+            val extraElapsed = safeElapsed - windowMillis
+            val extraCycle = (extraElapsed / MAX_PHASE_STRIDE_MILLIS).toInt()
+            val posInCycle = extraElapsed % MAX_PHASE_STRIDE_MILLIS
+            val isRinging = posInCycle < RING_DURATION_MILLIS
+            val phaseRemainingMillis = if (isRinging) {
+                RING_DURATION_MILLIS - posInCycle
+            } else {
+                MAX_PHASE_STRIDE_MILLIS - posInCycle
+            }
+            val nextStageElapsedMillis = windowMillis + (extraCycle + 1L) * MAX_PHASE_STRIDE_MILLIS
+            return SteppedWakeState(
+                stageIndex = totalStages - 1,
+                totalStages = totalStages,
+                isRinging = isRinging,
+                volumeFraction = maxFraction,
+                pauseMinutes = MAX_PHASE_PAUSE_MINUTES,
+                phaseRemainingMillis = phaseRemainingMillis,
+                strideMillis = MAX_PHASE_STRIDE_MILLIS,
+                nextStageVolumeFraction = maxFraction,
+                isPostWindowMaxPhase = true,
+                isExpired = false,
+                extraMaxCycle = extraCycle + 1,
+                nextStageElapsedMillis = nextStageElapsedMillis,
+                totalMaxDurationMillis = totalMaxDurationMillis
+            )
+        }
+
+        // Phase 1: Progressive stepped volume rise inside the chosen window
         val rawCycle = (safeElapsed / strideMillis).toInt()
         val posInCycle = safeElapsed % strideMillis
         val isRinging = posInCycle < RING_DURATION_MILLIS
@@ -71,7 +132,13 @@ object ProgressiveVolumeCurve {
         val currentStage = rawCycle.coerceAtMost(totalStages - 1)
         val nextStage = (rawCycle + 1).coerceAtMost(totalStages - 1)
         val currentVol = computeStageVolumeFraction(currentStage, totalStages, maxVolumePercent)
-        val nextVol = computeStageVolumeFraction(nextStage, totalStages, maxVolumePercent)
+        val rawNextElapsed = (rawCycle + 1L) * strideMillis
+        val nextStageElapsedMillis = if (rawNextElapsed >= windowMillis) windowMillis else rawNextElapsed
+        val nextVol = if (rawNextElapsed >= windowMillis) {
+            maxFraction
+        } else {
+            computeStageVolumeFraction(nextStage, totalStages, maxVolumePercent)
+        }
 
         return SteppedWakeState(
             stageIndex = currentStage,
@@ -81,8 +148,26 @@ object ProgressiveVolumeCurve {
             pauseMinutes = pauseMinutes,
             phaseRemainingMillis = phaseRemainingMillis,
             strideMillis = strideMillis,
-            nextStageVolumeFraction = nextVol
+            nextStageVolumeFraction = nextVol,
+            isPostWindowMaxPhase = false,
+            isExpired = false,
+            extraMaxCycle = 0,
+            nextStageElapsedMillis = nextStageElapsedMillis,
+            totalMaxDurationMillis = totalMaxDurationMillis
         )
+    }
+
+    fun alignToRingStart(rawElapsedMillis: Long, windowMinutes: Int, maxVolumePercent: Int): Long {
+        val safeElapsed = rawElapsedMillis.coerceAtLeast(0L)
+        val check = computeSteppedState(safeElapsed, windowMinutes, maxVolumePercent)
+        if (check.isRinging || check.isExpired) return safeElapsed
+        val windowMillis = windowMinutes.coerceAtLeast(1) * 60_000L
+        return if (check.isPostWindowMaxPhase) {
+            val extra = safeElapsed - windowMillis
+            windowMillis + (extra / MAX_PHASE_STRIDE_MILLIS) * MAX_PHASE_STRIDE_MILLIS
+        } else {
+            (safeElapsed / check.strideMillis) * check.strideMillis
+        }
     }
 
     fun computeProgress(elapsedMillis: Long, windowMillis: Long): Float {

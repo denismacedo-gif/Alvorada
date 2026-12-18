@@ -30,6 +30,14 @@ class WakeUpActivity : ComponentActivity() {
         setContent {
             AlvoradaTheme {
                 val activeState by viewModel.activeWakeState.collectAsStateWithLifecycle()
+                val keepOn = activeState?.isRinging == true
+                androidx.compose.runtime.LaunchedEffect(keepOn) {
+                    if (keepOn) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
                 WakeUpScreen(
                     activeState = activeState,
                     onSilenceAlarmOnly = { state ->
@@ -59,10 +67,8 @@ class WakeUpActivity : ComponentActivity() {
             window.addFlags(
                 WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
                     WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                    WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD or
-                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
             )
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 }

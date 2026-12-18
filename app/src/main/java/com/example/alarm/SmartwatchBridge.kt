@@ -2,6 +2,7 @@ package com.example.alarm
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -17,6 +18,8 @@ import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -24,6 +27,7 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,7 +55,7 @@ data class SmartwatchStatus(
     val hasNotificationPermission: Boolean = true
 ) {
     val canSendVibration: Boolean
-        get() = availability == WatchAvailability.READY && activeWatch != null
+        get() = (availability == WatchAvailability.READY && activeWatch != null) || hasNotificationPermission
 }
 
 data class WatchVibrationResult(
@@ -77,6 +81,7 @@ class SmartwatchBridge(private val context: Context) {
     private val notificationManager =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
     private val gattMutex = Mutex()
+    private val pulseSeq = AtomicInteger(0)
 
     @Volatile
     private var activeGatt: BluetoothGatt? = null
@@ -208,6 +213,22 @@ class SmartwatchBridge(private val context: Context) {
         )
     }
 
+    /**
+     * Fires an immediate standard alerting notification identical in structure to chat/alert
+     * notifications so smartwatch companion apps vibrate the wrist right away (even if BLE class
+     * detection did not match or before WakeUpActivity turns on the phone screen).
+     */
+    fun sendBridgedWakeNotificationNow(
+        phase: WakePhase,
+        alarmLabel: String,
+        preferredAddress: String = ""
+    ): String? {
+        if (!hasWatchNotificationPermission()) return null
+        val watchName = inspectStatus(preferredAddress).activeWatch?.name ?: "Smartwatch"
+        val sent = sendWearableBridgedPulse(watchName, phase, alarmLabel)
+        return if (sent) watchName else null
+    }
+
     @SuppressLint("MissingPermission")
     suspend fun sendVibrationPulse(
         phase: WakePhase,
@@ -215,34 +236,47 @@ class SmartwatchBridge(private val context: Context) {
         preferredAddress: String = ""
     ): String? {
         val status = inspectStatus(preferredAddress)
-        val watch = status.activeWatch ?: return null
-        if (!status.canSendVibration) return null
+        val watch = status.activeWatch
+        val watchName = watch?.name ?: "Smartwatch"
 
-        val gattSent = trySendBleAlert(watch.address, phase, alarmLabel)
-        val bridgedSent = sendWearableBridgedPulse(watch.name, phase, alarmLabel)
+        // Always bridge notification first with 0ms blocking — identical to normal notifications
+        val bridgedSent = sendWearableBridgedPulse(watchName, phase, alarmLabel)
 
-        return if (gattSent || bridgedSent) watch.name else null
+        // Also attempt direct BLE GATT Immediate Alert / ANS if a watch device is targeted
+        val gattSent = if (watch != null && status.availability == WatchAvailability.READY) {
+            trySendBleAlert(watch.address, phase, alarmLabel)
+        } else {
+            false
+        }
+
+        return if (bridgedSent || gattSent) watchName else null
     }
 
     @SuppressLint("MissingPermission")
     suspend fun testWatchVibration(preferredAddress: String = ""): WatchVibrationResult? {
         val status = inspectStatus(preferredAddress)
-        val watch = status.activeWatch ?: return null
-        if (!status.canSendVibration) return null
-
-        val gattSent = trySendBleAlert(watch.address, WakePhase.DAWN_TRANSITION, "Teste Alvorada")
+        val watch = status.activeWatch
+        val watchName = watch?.name ?: "Smartwatch conectado"
         val notifEnabled = hasWatchNotificationPermission()
+        if (watch == null && !notifEnabled) return null
+
+        // Fire notification bridge immediately before any BLE discovery wait
         val bridgedSent = sendWearableBridgedPulse(
-            watchName = watch.name,
+            watchName = watchName,
             phase = WakePhase.DAWN_TRANSITION,
-            alarmLabel = "Teste de vibração Alvorada"
+            alarmLabel = "Alvorada • Alarme ativo"
         )
-        val bleSupported = bleAlertSupportedForAddress
-            ?.takeIf { it.first == watch.address }
-            ?.second
+        val gattSent = if (watch != null && status.availability == WatchAvailability.READY) {
+            trySendBleAlert(watch.address, WakePhase.DAWN_TRANSITION, "Teste Alvorada")
+        } else {
+            false
+        }
+        val bleSupported = watch?.let { w ->
+            bleAlertSupportedForAddress?.takeIf { it.first == w.address }?.second
+        }
 
         return WatchVibrationResult(
-            watchName = watch.name,
+            watchName = watchName,
             bleGattSent = gattSent,
             notificationSent = bridgedSent,
             bleAlertSupported = bleSupported,
@@ -260,7 +294,11 @@ class SmartwatchBridge(private val context: Context) {
                 writeCharacteristicSmart(gatt, characteristic, byteArrayOf(0x00))
             }
         }
-        notificationManager?.cancel(WATCH_HAPTIC_NOTIFICATION_ID)
+        notificationManager?.let { nm ->
+            for (slot in 0 until WATCH_NOTIFICATION_SLOT_COUNT) {
+                runCatching { nm.cancel(WATCH_HAPTIC_NOTIFICATION_BASE_ID + slot) }
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -288,14 +326,11 @@ class SmartwatchBridge(private val context: Context) {
         val adapter = bluetoothManager?.adapter ?: return@withLock false
         val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull() ?: return@withLock false
 
-        // If we already discovered that this watch does not expose 0x1802 or 0x1811 GATT alerts,
-        // keep the existing check fast while still allowing a retry if disconnected.
         val knownSupport = bleAlertSupportedForAddress
         if (knownSupport != null && knownSupport.first == address && !knownSupport.second && activeGatt != null) {
             return@withLock false
         }
 
-        // Reuse already-discovered characteristic if GATT is connected for this address
         val existingGatt = activeGatt
         val existingChar = alertChar
         val existingKind = alertKind
@@ -304,7 +339,6 @@ class SmartwatchBridge(private val context: Context) {
             if (writeCharacteristicSmart(existingGatt, existingChar, payload)) {
                 return@withLock true
             }
-            // Write failed (connection likely dropped) — clean up and reconnect below
             runCatching { existingGatt.close() }
             activeGatt = null
             alertChar = null
@@ -411,7 +445,6 @@ class SmartwatchBridge(private val context: Context) {
         } ?: false
 
         if (!ok && alertChar == null) {
-            // Keep clean state if connection failed completely
             if (bleAlertSupportedForAddress?.first != device.address) {
                 runCatching { gatt.close() }
                 activeGatt = null
@@ -436,7 +469,6 @@ class SmartwatchBridge(private val context: Context) {
             }
 
             AlertCharKind.ALERT_NOTIFICATION -> {
-                // Bluetooth SIG ANS New Alert format: [CategoryID (0x00 Simple Alert), NumNewAlerts (0x01), UTF-8 Text]
                 val labelBytes = alarmLabel.ifBlank { "Alvorada" }
                     .take(16)
                     .toByteArray(Charsets.UTF_8)
@@ -474,6 +506,9 @@ class SmartwatchBridge(private val context: Context) {
         }.getOrDefault(false)
     }
 
+    private fun watchSoundUri(): Uri =
+        Uri.parse("android.resource://${context.packageName}/${R.raw.watch_soft_ping}")
+
     private fun sendWearableBridgedPulse(
         watchName: String,
         phase: WakePhase,
@@ -484,72 +519,86 @@ class SmartwatchBridge(private val context: Context) {
         ensureWatchHapticChannel(nm)
 
         val pattern = when (phase) {
-            WakePhase.GENTLE_START -> longArrayOf(0L, 180L)
-            WakePhase.DAWN_TRANSITION -> longArrayOf(0L, 260L, 120L, 260L)
-            WakePhase.FULL_AWAKENING -> longArrayOf(0L, 420L, 120L, 420L, 120L, 420L)
+            WakePhase.GENTLE_START -> longArrayOf(0L, 280L, 120L, 280L)
+            WakePhase.DAWN_TRANSITION -> longArrayOf(0L, 380L, 130L, 380L)
+            WakePhase.FULL_AWAKENING -> longArrayOf(0L, 500L, 140L, 500L, 140L, 500L)
         }
+
+        val slot = pulseSeq.getAndIncrement() % WATCH_NOTIFICATION_SLOT_COUNT
+        val notifyId = WATCH_HAPTIC_NOTIFICATION_BASE_ID + slot
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pendingOpen = PendingIntent.getActivity(
             context,
-            3003,
+            3003 + slot,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val phaseDesc = when (phase) {
-            WakePhase.GENTLE_START -> "Pulso suave no $watchName"
-            WakePhase.DAWN_TRANSITION -> "Transição luminosa • vibrando no $watchName"
-            WakePhase.FULL_AWAKENING -> "Despertar pleno • vibrando no $watchName"
+            WakePhase.GENTLE_START -> "Hora de despertar suavemente • $watchName"
+            WakePhase.DAWN_TRANSITION -> "Despertar progressivo ativo • $watchName"
+            WakePhase.FULL_AWAKENING -> "Acorde agora • alarme Alvorada ativo"
         }
 
+        val soundUri = watchSoundUri()
         val notification = NotificationCompat.Builder(context, WATCH_HAPTIC_CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(alarmLabel.ifBlank { "Alvorada" })
+            .setContentTitle(alarmLabel.ifBlank { "Alvorada • Despertador" })
             .setContentText(phaseDesc)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setWhen(System.currentTimeMillis())
             .setShowWhen(true)
             .setOngoing(false)
             .setLocalOnly(false)
             .setOnlyAlertOnce(false)
             .setAutoCancel(true)
-            .setTimeoutAfter(15_000L)
+            .setTimeoutAfter(30_000L)
+            .setSound(soundUri)
             .setVibrate(pattern)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(pendingOpen)
-            .extend(
-                NotificationCompat.WearableExtender()
-                    .setBridgeTag("alvorada_watch_vibe")
-                    .setDismissalId("alvorada_watch_vibe")
-            )
+            .extend(NotificationCompat.WearableExtender())
             .build()
 
         return runCatching {
-            // Cancel prior pulse first so companion bridges emit a fresh wrist vibration
-            nm.cancel(WATCH_HAPTIC_NOTIFICATION_ID)
-            nm.notify(WATCH_HAPTIC_NOTIFICATION_ID, notification)
+            // Post fresh rotating notification ID without pre-cancelling, so companion bridges
+            // treat each burst as a new alert and vibrate the wrist cleanly.
+            nm.notify(notifyId, notification)
             true
         }.getOrDefault(false)
     }
 
     private fun ensureWatchHapticChannel(nm: NotificationManager) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (nm.getNotificationChannel(LEGACY_WATCH_HAPTIC_CHANNEL_ID) != null) {
-                runCatching { nm.deleteNotificationChannel(LEGACY_WATCH_HAPTIC_CHANNEL_ID) }
+            listOf(LEGACY_WATCH_HAPTIC_CHANNEL_ID, LEGACY_WATCH_HAPTIC_CHANNEL_V2_ID).forEach { oldId ->
+                if (nm.getNotificationChannel(oldId) != null) {
+                    runCatching { nm.deleteNotificationChannel(oldId) }
+                }
             }
             if (nm.getNotificationChannel(WATCH_HAPTIC_CHANNEL_ID) != null) return
+
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+
             val channel = NotificationChannel(
                 WATCH_HAPTIC_CHANNEL_ID,
-                "Vibração no Smartwatch",
+                "Alertas e Vibração no Smartwatch",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Envia alertas de vibração para smartwatches pareados durante o alarme"
-                setSound(null, null)
+                description = "Dispara notificações padrão com vibração para smartwatches durante o despertar"
+                // Non-null sound URI ensures Galaxy Wearable, Zepp, Mi Fitness, Garmin & Wear OS
+                // forward and vibrate just like standard app/message notifications.
+                setSound(watchSoundUri(), attrs)
                 enableVibration(true)
-                vibrationPattern = longArrayOf(0L, 250L, 120L, 250L)
+                vibrationPattern = longArrayOf(0L, 350L, 140L, 350L)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setShowBadge(true)
             }
             nm.createNotificationChannel(channel)
         }
@@ -566,8 +615,10 @@ class SmartwatchBridge(private val context: Context) {
             UUID.fromString("00002a46-0000-1000-8000-00805f9b34fb")
 
         private const val LEGACY_WATCH_HAPTIC_CHANNEL_ID = "alvorada_watch_haptic_channel"
-        private const val WATCH_HAPTIC_CHANNEL_ID = "alvorada_watch_haptic_v2"
-        private const val WATCH_HAPTIC_NOTIFICATION_ID = 909
+        private const val LEGACY_WATCH_HAPTIC_CHANNEL_V2_ID = "alvorada_watch_haptic_v2"
+        private const val WATCH_HAPTIC_CHANNEL_ID = "alvorada_watch_haptic_v3"
+        private const val WATCH_HAPTIC_NOTIFICATION_BASE_ID = 910
+        private const val WATCH_NOTIFICATION_SLOT_COUNT = 5
 
         fun looksLikeSmartwatchName(name: String): Boolean {
             val lower = name.lowercase()

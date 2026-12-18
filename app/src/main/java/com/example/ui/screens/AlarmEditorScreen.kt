@@ -126,7 +126,7 @@ fun AlarmEditorScreen(
         mutableIntStateOf(existingAlarm?.repeatDaysBitmask ?: DayMask.WEEKDAYS)
     }
     var selectedSound by remember(existingAlarm) {
-        mutableStateOf(existingAlarm?.soundProfile ?: SoundProfile.AMANHECER_HARMONICO)
+        mutableStateOf(existingAlarm?.soundProfile ?: SoundProfile.MELODIA_ANTI_INERCIA)
     }
     var selectedChallenge by remember(existingAlarm) {
         mutableStateOf(existingAlarm?.challengeType ?: WakeChallengeType.DESLIZAR)

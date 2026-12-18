@@ -6,10 +6,22 @@ enum class SoundProfile(
     val titleRes: Int,
     val descRes: Int
 ) {
-    AMANHECER_HARMONICO(R.string.sound_amanhecer, R.string.sound_amanhecer_desc),
-    CHUVA_TORRENCIAL(R.string.sound_chuva, R.string.sound_chuva_desc),
-    CORO_PASSAROS(R.string.sound_passaros, R.string.sound_passaros_desc),
-    SOM_SISTEMA(R.string.sound_sistema, R.string.sound_sistema_desc)
+    SOM_SISTEMA(R.string.sound_sistema, R.string.sound_sistema_desc),
+    PULSO_CIENTIFICO_520HZ(R.string.sound_pulso_520hz, R.string.sound_pulso_520hz_desc),
+    MELODIA_ANTI_INERCIA(R.string.sound_melodia_mcfarlane, R.string.sound_melodia_mcfarlane_desc),
+    CORO_DESPERTAR_CIRCADIANO(R.string.sound_coro_circadiano, R.string.sound_coro_circadiano_desc);
+
+    companion object {
+        fun fromStoredName(name: String): SoundProfile {
+            entries.firstOrNull { it.name == name }?.let { return it }
+            return when (name) {
+                "AMANHECER_HARMONICO" -> MELODIA_ANTI_INERCIA
+                "CORO_PASSAROS" -> CORO_DESPERTAR_CIRCADIANO
+                "CHUVA_TORRENCIAL" -> PULSO_CIENTIFICO_520HZ
+                else -> MELODIA_ANTI_INERCIA
+            }
+        }
+    }
 }
 
 enum class WakeChallengeType(

@@ -28,10 +28,10 @@
     <string name="editor_edit_alarm">Editar Alarme</string>
     <string name="editor_target_time">Horário alvo para estar acordado</string>
     <string name="editor_window_label">Janela progressiva</string>
-    <string name="editor_window_description">Começa em %2$s (janela de %1$d min até %3$s): toca 1 min no mesmo volume e aguarda %4$d min entre toques até atingir %5$d%%.</string>
+    <string name="editor_window_description">Começa em %2$s (janela de %1$d min até %3$s): toca 1 min e aguarda %4$d min até atingir %5$d%%. Sem confirmação, segue por +30 min no volume máximo (1 min tocando / 3 min soneca — até 1h total).</string>
     <string name="editor_label_hint">Nome do alarme (ex: Manhã leve, Trabalho)</string>
     <string name="editor_days_label">Dias da semana</string>
-    <string name="editor_sound_label">Paisagem sonora</string>
+    <string name="editor_sound_label">Sons ao despertar (base científica)</string>
     <string name="editor_challenge_label">Confirmação de despertar completo</string>
     <string name="editor_vibrate_label">Vibração gradual em pulsos</string>
     <string name="editor_vibrate_subtitle">Começa leve na metade da janela para evitar sustos</string>
@@ -41,14 +41,14 @@
     <string name="editor_preview_sound">Ouvir prévia</string>
     <string name="editor_stop_preview">Parar prévia</string>
 
-    <string name="sound_amanhecer">Amanhecer Harmônico</string>
-    <string name="sound_amanhecer_desc">Acordes suaves de piano e sinos quentes que crescem em camadas</string>
-    <string name="sound_chuva">Chuva Torrencial</string>
-    <string name="sound_chuva_desc">Som contínuo de chuva intensa e gotas suaves em progressão gradual</string>
-    <string name="sound_passaros">Pássaros ao Amanhecer</string>
-    <string name="sound_passaros_desc">Vários pássaros cantando juntos em coro natural pela manhã</string>
-    <string name="sound_sistema">Toque do Sistema</string>
-    <string name="sound_sistema_desc">Usa o toque padrão do aparelho com rampa de volume</string>
+    <string name="sound_sistema">1 • Alarme Tradicional do Celular</string>
+    <string name="sound_sistema_desc">Usa o toque padrão do aparelho com progressão gradual e booster exclusivo de áudio</string>
+    <string name="sound_pulso_520hz">2 • Pulso Científico 520 Hz (Bruck)</string>
+    <string name="sound_pulso_520hz_desc">Frequência de 520 Hz em cadência rítmica T-3: comprovado para despertar do sono profundo</string>
+    <string name="sound_melodia_mcfarlane">3 • Melodia Anti-Inércia (McFarlane)</string>
+    <string name="sound_melodia_mcfarlane_desc">Contorno melódico rítmico ~108 BPM que reduz a grogueza matinal (estudo PLOS ONE)</string>
+    <string name="sound_coro_circadiano">4 • Coro Matinal &amp; Brilho Circadiano</string>
+    <string name="sound_coro_circadiano_desc">Canto natural de pássaros na banda 2–3,8 kHz somado a pulsos harmônicos de 520 Hz</string>
 
     <string name="challenge_slide">Botão discreto + Soneca ao deslizar</string>
     <string name="challenge_slide_desc">Deslizar ativa a soneca suave; botão discreto no topo desliga o alarme</string>
@@ -60,12 +60,13 @@
     <string name="wake_phase_gentle">Fase 1 • Despertar Suave</string>
     <string name="wake_phase_dawn">Fase 2 • Transição Luminosa</string>
     <string name="wake_phase_full">Fase 3 • Despertar Pleno</string>
+    <string name="wake_phase_max_safety">Reforço Máximo (+30 min • 100%)</string>
     <string name="wake_dismiss_top">Desligar</string>
     <string name="wake_slide_snooze_prompt">Deslize para soneca (+%1$d min)</string>
     <string name="wake_math_prompt">Resolva para desligar o alarme (%1$d/%2$d)</string>
     <string name="wake_motion_prompt">Agite ou caminhe suavemente com o celular</string>
     <string name="wake_motion_fallback">Confirmar manualmente</string>
-    <string name="wake_preview_badge">MODO SIMULAÇÃO • 30 MIN EM ~45 SEG</string>
+    <string name="wake_preview_badge">SIMULAÇÃO ACELERADA • JANELA + REFORÇO MÁXIMO</string>
     <string name="wake_checkin_title">Bom dia! Como você acordou?</string>
     <string name="wake_checkin_subtitle">Registre seu nível de energia para acompanhar suas manhãs.</string>
     <string name="wake_energy_energized">Energizado</string>
@@ -73,13 +74,32 @@
     <string name="wake_energy_tired">Ainda cansado</string>
     <string name="wake_checkin_skip">Fechar</string>
 
-    <string name="sleep_audit_title">Auditoria do Sono</string>
-    <string name="sleep_audit_subtitle">Análise acústica local e privada de roncos, movimentos e ruídos noturnos.</string>
+    <string name="sleep_audit_title">Auditoria &amp; Indutor do Sono</string>
+    <string name="sleep_audit_subtitle">Análise acústica noturna local e sons científicos por 1 hora para induzir o sono.</string>
     <string name="sleep_audit_start">Iniciar auditoria do sono</string>
     <string name="sleep_audit_stop">Encerrar e avaliar sono</string>
     <string name="sleep_audit_mic_permission">Permitir acesso ao microfone para auditar os sons do sono localmente. Nenhum áudio é gravado em arquivo.</string>
     <string name="sleep_audit_empty_title">Nenhuma noite auditada ainda</string>
     <string name="sleep_audit_empty_body">Inicie a auditoria ao deitar para medir a estabilidade acústica do ambiente, roncos e agitação durante a noite.</string>
+
+    <string name="inductor_title">Indutor de Sono • Loop de 1h</string>
+    <string name="inductor_subtitle">Som limpo e encorpado por 60 min com redução suave nos últimos 30 segundos.</string>
+    <string name="inductor_white_noise">Ruído Branco</string>
+    <string name="inductor_white_noise_desc">Mascara picos de barulho externos para reduzir microdespertares</string>
+    <string name="inductor_heavy_rain">Chuva Forte</string>
+    <string name="inductor_heavy_rain_desc">Espectro rosa 1/f contínuo que acalma o sistema nervoso</string>
+    <string name="inductor_ocean_waves">Ondas do Mar</string>
+    <string name="inductor_ocean_waves_desc">Cadência de 0,1 Hz (6 ciclos/min) sincronizada à respiração profunda</string>
+    <string name="inductor_sleep_freq">Frequência Indutora ao Sono</string>
+    <string name="inductor_sleep_freq_desc">Ondas Delta 2 Hz sobre harmônicos graves 136/174 Hz (dispensa fones)</string>
+
+    <string name="sleep_placement_dialog_title">Antes de iniciar a auditoria</string>
+    <string name="sleep_placement_charger_title">Mantenha o celular no carregador</string>
+    <string name="sleep_placement_charger_body">A auditoria noturna usa o microfone continuamente. Deixe conectado à tomada para garantir bateria cheia no despertador.</string>
+    <string name="sleep_placement_bedside_title">Coloque próximo à cama (40–80 cm)</string>
+    <string name="sleep_placement_bedside_body">Posicione na mesa de cabeceira ou superfície estável, com o microfone desobstruído voltado para você.</string>
+    <string name="sleep_placement_confirm">Conectei — iniciar auditoria</string>
+    <string name="sleep_placement_cancel">Cancelar</string>
 
     <string name="insights_title">Qualidade do Despertar</string>
     <string name="insights_empty_title">Seus registros aparecerão aqui</string>
@@ -91,16 +111,16 @@
     <string name="insights_clear_history">Limpar histórico</string>
 
     <string name="settings_title">Ajustes do Despertar</string>
-    <string name="settings_system_volume_title">Controle de Volume do Sistema</string>
+    <string name="settings_system_volume_title">Controle de Volume &amp; Booster</string>
     <string name="settings_override_volume_label">Controlar volume do alarme do aparelho</string>
-    <string name="settings_override_volume_desc">Altera o volume real de alarme do Android de forma gradual durante a janela de 30 minutos.</string>
+    <string name="settings_override_volume_desc">Eleva gradualmente o volume de alarme do Android e ativa o booster exclusivo durante o despertador.</string>
     <string name="settings_restore_volume_label">Restaurar volume original ao encerrar</string>
     <string name="settings_restore_volume_desc">Retorna o volume de alarme para o nível anterior assim que você acorda.</string>
     <string name="settings_dnd_title">Acesso ao modo Não Perturbe</string>
     <string name="settings_dnd_desc">Recomendado para permitir o ajuste automático de volume mesmo quando o aparelho estiver no silencioso noturno.</string>
     <string name="settings_default_window">Janela padrão para novos alarmes</string>
     <string name="settings_gentle_snooze">Duração da soneca suave</string>
-    <string name="settings_sleep_cycle_tip">Por que 30 minutos?</string>
-    <string name="settings_sleep_cycle_body">O ciclo leve do sono dura cerca de 20 a 30 minutos. Ao iniciar um som quase imperceptível 30 minutos antes e elevar o volume gradualmente, seu cérebro sai do sono profundo sem choque de adrenalina (inércia do sono).</string>
-    <string name="settings_demo_cta">Testar experiência de 30 min agora</string>
+    <string name="settings_sleep_cycle_tip">Ciência do Sono &amp; Despertar</string>
+    <string name="settings_sleep_cycle_body">• Indução ao sono: ruído branco reduz microdespertares; chuva (espectro 1/f), ondas do mar a 0,1 Hz e pulsação Delta 2 Hz favorecem relaxamento parassimpático e sono profundo (N3).\n• Janela progressiva (30 min): simula o amanhecer reduzindo a inércia do sono e evitando sustos de adrenalina.\n• Sons comprovados: melodia rítmica diminui grogueza (McFarlane et al., 2020) e 520 Hz desperta do sono profundo com menor limiar auditivo (Bruck et al.).\n• Segurança de 1 hora: se não confirmar o despertar, segue 1 min no máximo (+ booster) e pausa 3 min por mais 30 min.</string>
+    <string name="settings_demo_cta">Testar experiência progressiva agora</string>
 </resources>
