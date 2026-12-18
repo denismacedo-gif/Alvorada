@@ -129,7 +129,7 @@ fun InsightsScreen(
                                     color = StarlightWhite
                                 )
                                 Text(
-                                    text = "${latestSleep.formattedDuration()} • Silêncio ${latestSleep.quietPercent}% • ${latestSleep.snoreCount} ronco(s)",
+                                    text = "${latestSleep.formattedDuration()} • Silêncio ${latestSleep.quietPercent}% • ${latestSleep.totalNoiseEvents} ruído(s)",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MoonlitGray
                                 )

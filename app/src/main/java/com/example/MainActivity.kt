@@ -114,6 +114,7 @@ private fun AlvoradaApp(viewModel: AlvoradaViewModel) {
     val activeSleepAudit by viewModel.activeSleepAudit.collectAsStateWithLifecycle()
     val sleepInductorState by viewModel.sleepInductorState.collectAsStateWithLifecycle()
     val previewingSound by viewModel.previewingSound.collectAsStateWithLifecycle()
+    val playingClipPath by viewModel.playingClipPath.collectAsStateWithLifecycle()
 
     var wakeOverlayVisible by remember { mutableStateOf(false) }
 
@@ -383,6 +384,7 @@ private fun AlvoradaApp(viewModel: AlvoradaViewModel) {
                             activeAudit = activeSleepAudit,
                             sleepSessions = uiState.sleepSessions,
                             inductorState = sleepInductorState,
+                            playingClipPath = playingClipPath,
                             hasMicPermission = hasMicPermission,
                             hasMicHardware = uiState.reliabilityStatus.hasMicrophoneHardware,
                             batteryPercent = uiState.reliabilityStatus.batteryPercent,
@@ -400,6 +402,7 @@ private fun AlvoradaApp(viewModel: AlvoradaViewModel) {
                                 viewModel.updateSleepInductorVolume(context, vol)
                             },
                             onStopInductor = { viewModel.stopSleepInductor(context) },
+                            onTogglePlayClip = { path -> viewModel.toggleSleepClip(path) },
                             onClearHistory = { viewModel.clearSleepAuditHistory() }
                         )
                     }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NightlightRound
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -41,8 +43,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -78,6 +82,8 @@ import com.example.sleep.ActiveSleepAuditState
 import com.example.sleep.SleepInductorSound
 import com.example.sleep.SleepInductorState
 import com.example.sleep.SleepSoundCategory
+import com.example.ui.components.SleepEventGraphicBadge
+import com.example.ui.components.accentColor
 import com.example.ui.theme.DawnAmber
 import com.example.ui.theme.DawnCoral
 import com.example.ui.theme.DawnGold
@@ -101,6 +107,7 @@ fun SleepAuditScreen(
     activeAudit: ActiveSleepAuditState?,
     sleepSessions: List<SleepSessionEntity>,
     inductorState: SleepInductorState,
+    playingClipPath: String?,
     hasMicPermission: Boolean,
     hasMicHardware: Boolean,
     batteryPercent: Int,
@@ -112,6 +119,7 @@ fun SleepAuditScreen(
     onStartInductor: (SleepInductorSound, Float) -> Unit,
     onUpdateInductorVolume: (Float) -> Unit,
     onStopInductor: () -> Unit,
+    onTogglePlayClip: (String) -> Unit,
     onClearHistory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -189,6 +197,9 @@ fun SleepAuditScreen(
                 if (activeAudit?.isMonitoring == true) {
                     LiveSleepMonitorCard(
                         state = activeAudit,
+                        playingClipPath = playingClipPath,
+                        onTogglePlayClip = onTogglePlayClip,
+                        onStopInductorNow = onStopInductor,
                         onStopAudit = onStopAudit
                     )
                 } else {
@@ -199,6 +210,8 @@ fun SleepAuditScreen(
                         hardwareError = activeAudit?.hardwareError == true,
                         batteryPercent = batteryPercent,
                         isCharging = isCharging,
+                        inductorPlaying = inductorState.isPlaying,
+                        inductorRemainingSeconds = inductorState.remainingSeconds,
                         onStartClick = {
                             // Mandatory illustrated charger + bedside placement prompt every time Sleep Audit starts
                             showPlacementDialog = true
@@ -264,6 +277,8 @@ fun SleepAuditScreen(
                 items(sleepSessions, key = { it.id }) { session ->
                     SleepSessionHistoryCard(
                         session = session,
+                        playingClipPath = playingClipPath,
+                        onTogglePlayClip = onTogglePlayClip,
                         observeEvents = observeSessionEvents
                     )
                 }
@@ -840,6 +855,8 @@ private fun StartSleepAuditCard(
     hardwareError: Boolean,
     batteryPercent: Int,
     isCharging: Boolean,
+    inductorPlaying: Boolean,
+    inductorRemainingSeconds: Long,
     onStartClick: () -> Unit
 ) {
     Card(
@@ -871,15 +888,70 @@ private fun StartSleepAuditCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Auditoria Acústica Eco-DSP",
+                        text = "Auditoria Acústica • Somente Ruídos",
                         style = MaterialTheme.typography.titleMedium,
                         color = StarlightWhite
                     )
                     Text(
-                        text = "Detecta ronco, agitação e ruídos localmente com checkpoints a cada 60s para evitar perda de dados.",
+                        text = "Elimina trechos de silêncio e destaca com gravuras: Ronco, Tosse, Fala ou Adverso.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MoonlitGray
                     )
+                }
+            }
+
+            // Visual legend of the 4 acoustic signatures
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SleepSoundCategory.entries.forEach { cat ->
+                    Surface(
+                        color = MidnightElevated,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            SleepEventGraphicBadge(category = cat, badgeSize = 34.dp)
+                            Text(
+                                text = cat.shortLabelPt,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StarlightWhite,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (inductorPlaying) {
+                Surface(
+                    color = DawnAmber.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, DawnAmber.copy(alpha = 0.45f)),
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.HourglassTop,
+                            contentDescription = null,
+                            tint = DawnAmber,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Indutor de sono ativo (${formatElapsed(inductorRemainingSeconds)} restantes): ao iniciar, o microfone aguardará o áudio terminar para evitar interferência.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DawnGold
+                        )
+                    }
                 }
             }
 
@@ -901,7 +973,7 @@ private fun StartSleepAuditCard(
                     )
                     Text(
                         text = if (isCharging) {
-                            "No carregador ($batteryPercent%) • Deixe próximo à cama para captar roncos e movimentos."
+                            "No carregador ($batteryPercent%) • Deixe próximo à cama para captar os ruídos."
                         } else {
                             "Bateria: $batteryPercent% • Conecte ao carregador e deixe próximo à cama ao iniciar."
                         },
@@ -947,6 +1019,7 @@ private fun StartSleepAuditCard(
                 Text(
                     text = when {
                         !hasMicHardware -> "Microfone ausente"
+                        inductorPlaying && hasMicPermission -> "Programar microfone após indutor"
                         hasMicPermission -> stringResource(R.string.sleep_audit_start)
                         else -> "Permitir microfone e iniciar"
                     },
@@ -961,11 +1034,17 @@ private fun StartSleepAuditCard(
 @Composable
 private fun LiveSleepMonitorCard(
     state: ActiveSleepAuditState,
+    playingClipPath: String?,
+    onTogglePlayClip: (String) -> Unit,
+    onStopInductorNow: () -> Unit,
     onStopAudit: () -> Unit
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MidnightElevated),
-        border = BorderStroke(1.5.dp, HorizonTeal),
+        border = BorderStroke(
+            width = 1.5.dp,
+            color = if (state.isWaitingForInductor) DawnAmber else HorizonTeal
+        ),
         shape = MaterialTheme.shapes.large,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -983,12 +1062,16 @@ private fun LiveSleepMonitorCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
+                        imageVector = if (state.isWaitingForInductor) Icons.Rounded.HourglassTop else Icons.Rounded.GraphicEq,
                         contentDescription = null,
-                        tint = HorizonTeal
+                        tint = if (state.isWaitingForInductor) DawnAmber else HorizonTeal
                     )
                     Text(
-                        text = "Auditando em tempo real",
+                        text = if (state.isWaitingForInductor) {
+                            "Aguardando indutor terminar"
+                        } else {
+                            "Auditando (somente ruídos)"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         color = StarlightWhite
                     )
@@ -997,110 +1080,152 @@ private fun LiveSleepMonitorCard(
                     color = MidnightDeep,
                     shape = RoundedCornerShape(50)
                 ) {
+                    val badgeText = if (state.isWaitingForInductor) {
+                        "${formatElapsed(state.inductorRemainingSeconds)} • ${state.batteryPercent}%"
+                    } else {
+                        "${formatElapsed(state.elapsedSeconds)} • ${state.batteryPercent}%"
+                    }
                     Text(
-                        text = "${formatElapsed(state.elapsedSeconds)} • ${state.batteryPercent}%",
+                        text = badgeText,
                         style = MaterialTheme.typography.labelLarge,
-                        color = HorizonTeal,
+                        color = if (state.isWaitingForInductor) DawnAmber else HorizonTeal,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                     )
                 }
             }
 
-            Surface(
-                color = MidnightDeep.copy(alpha = 0.72f),
-                shape = MaterialTheme.shapes.small,
-                border = BorderStroke(
-                    1.dp,
-                    if (state.isCharging) SuccessSage.copy(alpha = 0.45f) else DawnAmber.copy(alpha = 0.45f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            if (state.isWaitingForInductor) {
+                Surface(
+                    color = DawnAmber.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, DawnAmber.copy(alpha = 0.45f)),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.BatteryChargingFull,
-                        contentDescription = null,
-                        tint = if (state.isCharging) SuccessSage else DawnAmber,
-                        modifier = Modifier.size(18.dp)
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Microfone em espera para evitar interferência",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = DawnGold
+                        )
+                        Text(
+                            text = "O som indutor (${state.inductorSound?.let { stringResource(it.titleRes) } ?: "ativo"}) está tocando no alto-falante. A captação do microfone iniciará automaticamente assim que os ${formatElapsed(state.inductorRemainingSeconds)} finais encerrarem.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StarlightWhite.copy(alpha = 0.88f)
+                        )
+                        OutlinedButton(
+                            onClick = onStopInductorNow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("stop_inductor_start_mic_button"),
+                            border = BorderStroke(1.dp, HorizonTeal)
+                        ) {
+                            Text(
+                                text = "Parar indutor e iniciar microfone agora",
+                                color = HorizonTeal
+                            )
+                        }
+                    }
+                }
+            } else {
+                Surface(
+                    color = MidnightDeep.copy(alpha = 0.72f),
+                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(
+                        1.dp,
+                        if (state.isCharging) SuccessSage.copy(alpha = 0.45f) else DawnAmber.copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BatteryChargingFull,
+                            contentDescription = null,
+                            tint = if (state.isCharging) SuccessSage else DawnAmber,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (state.isCharging) {
+                                "Carregando (${state.batteryPercent}%) • Trechos silenciosos eliminados"
+                            } else {
+                                "Conecte o carregador • Trechos silenciosos eliminados"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (state.isCharging) SuccessSage else DawnAmber
+                        )
+                    }
+                }
+
+                LiveDecibelWaveform(
+                    samples = state.recentDbSamples,
+                    noiseFloorDb = state.noiseFloorDb,
+                    currentDb = state.currentDb
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Atual: ${state.currentDb.toInt()} dB",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = StarlightWhite
                     )
                     Text(
-                        text = if (state.isCharging) {
-                            "Carregando (${state.batteryPercent}%) • Mantenha próximo à cama"
-                        } else {
-                            "Conecte o carregador e mantenha próximo à cama"
-                        },
+                        text = "Base do quarto: ${state.noiseFloorDb.toInt()} dB",
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (state.isCharging) SuccessSage else DawnAmber
+                        color = MoonlitGray
+                    )
+                    Text(
+                        text = "Silêncio: ${state.quietPercent}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = SuccessSage
                     )
                 }
-            }
-
-            LiveDecibelWaveform(
-                samples = state.recentDbSamples,
-                noiseFloorDb = state.noiseFloorDb,
-                currentDb = state.currentDb
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Atual: ${state.currentDb.toInt()} dB",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = StarlightWhite
-                )
-                Text(
-                    text = "Base do quarto: ${state.noiseFloorDb.toInt()} dB",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MoonlitGray
-                )
-                Text(
-                    text = "Silêncio: ${state.quietPercent}%",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = SuccessSage
-                )
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                AuditCounterPill("Roncos", state.snoreCount, DawnAmber, Modifier.weight(1f))
-                AuditCounterPill("Movimentos", state.movementCount, HorizonTeal, Modifier.weight(1f))
-                AuditCounterPill("Ruídos", state.noiseCount, DawnCoral, Modifier.weight(1f))
+                AuditCategoryGraphicPill(SleepSoundCategory.RONCO, state.snoreCount, Modifier.weight(1f))
+                AuditCategoryGraphicPill(SleepSoundCategory.TOSSE, state.coughCount, Modifier.weight(1f))
+                AuditCategoryGraphicPill(SleepSoundCategory.FALA, state.speechCount, Modifier.weight(1f))
+                AuditCategoryGraphicPill(SleepSoundCategory.ADVERSO, state.adverseCount, Modifier.weight(1f))
             }
 
             if (state.recentEvents.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Últimos sons detectados",
+                        text = "Ruídos gerados (silêncios descartados)",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MoonlitGray
+                        color = DawnAmber
                     )
-                    state.recentEvents.take(3).forEach { ev ->
-                        val timeText = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-                            .format(Date(ev.timestampMillis))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "• ${ev.category.labelPt}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = StarlightWhite
-                            )
-                            Text(
-                                text = "$timeText • ${ev.peakDb.toInt()} dB",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = DawnAmber
-                            )
-                        }
+                    state.recentEvents.take(5).forEach { ev ->
+                        SleepNoiseEventRow(
+                            category = ev.category,
+                            timestampMillis = ev.timestampMillis,
+                            peakDb = ev.peakDb,
+                            durationMillis = ev.durationMillis,
+                            audioClipPath = ev.audioClipPath,
+                            isPlayingClip = playingClipPath != null && playingClipPath == ev.audioClipPath,
+                            onTogglePlay = { onTogglePlayClip(ev.audioClipPath) }
+                        )
                     }
                 }
+            } else if (!state.isWaitingForInductor) {
+                Text(
+                    text = "Apenas silêncio no quarto até agora — nenhum ruído importante registrado.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MoonlitGray
+                )
             }
 
             Button(
@@ -1122,7 +1247,11 @@ private fun LiveSleepMonitorCard(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = stringResource(R.string.sleep_audit_stop),
+                    text = if (state.isWaitingForInductor) {
+                        "Cancelar espera do microfone"
+                    } else {
+                        stringResource(R.string.sleep_audit_stop)
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -1170,9 +1299,9 @@ private fun LiveDecibelWaveform(
             val x = index * barSpacing
             val y = h - barH
             val barColor = when {
-                db >= noiseFloorDb + 14f -> DawnCoral
-                db >= noiseFloorDb + 9f -> DawnAmber
-                else -> HorizonTeal.copy(alpha = 0.72f)
+                db >= noiseFloorDb + 16f -> DawnCoral
+                db >= noiseFloorDb + 12f -> DawnAmber
+                else -> HorizonTeal.copy(alpha = 0.45f)
             }
             drawRoundRect(
                 color = barColor,
@@ -1185,32 +1314,95 @@ private fun LiveDecibelWaveform(
 }
 
 @Composable
-private fun AuditCounterPill(
-    label: String,
+private fun AuditCategoryGraphicPill(
+    category: SleepSoundCategory,
     count: Int,
-    tint: Color,
     modifier: Modifier = Modifier
 ) {
+    val tint = category.accentColor()
     Surface(
         color = MidnightDeep,
+        border = BorderStroke(1.dp, if (count > 0) tint.copy(alpha = 0.5f) else MidnightBorder),
         shape = MaterialTheme.shapes.small,
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            SleepEventGraphicBadge(category = category, badgeSize = 34.dp)
             Text(
                 text = count.toString(),
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 color = tint,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = label,
+                text = category.shortLabelPt,
                 style = MaterialTheme.typography.labelSmall,
-                color = MoonlitGray
+                color = MoonlitGray,
+                maxLines = 1
             )
+        }
+    }
+}
+
+@Composable
+private fun SleepNoiseEventRow(
+    category: SleepSoundCategory,
+    timestampMillis: Long,
+    peakDb: Float,
+    durationMillis: Long,
+    audioClipPath: String,
+    isPlayingClip: Boolean,
+    onTogglePlay: () -> Unit
+) {
+    val tint = category.accentColor()
+    val timeText = remember(timestampMillis) {
+        SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(timestampMillis))
+    }
+    val durationSec = "%.1fs".format(durationMillis / 1000.0)
+
+    Surface(
+        color = MidnightDeep.copy(alpha = 0.78f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SleepEventGraphicBadge(category = category, badgeSize = 42.dp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = category.labelPt,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = StarlightWhite,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "$timeText • ${peakDb.toInt()} dB • $durationSec",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tint
+                )
+            }
+            if (audioClipPath.isNotBlank()) {
+                IconButton(
+                    onClick = onTogglePlay,
+                    modifier = Modifier.testTag("play_sleep_clip_${timestampMillis}")
+                ) {
+                    Icon(
+                        imageVector = if (isPlayingClip) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlayingClip) "Parar trecho de ruído" else "Ouvir somente o ruído",
+                        tint = tint
+                    )
+                }
+            }
         }
     }
 }
@@ -1218,6 +1410,8 @@ private fun AuditCounterPill(
 @Composable
 private fun SleepSessionHistoryCard(
     session: SleepSessionEntity,
+    playingClipPath: String?,
+    onTogglePlayClip: (String) -> Unit,
     observeEvents: (Long) -> Flow<List<SleepSoundEventEntity>>
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -1287,7 +1481,7 @@ private fun SleepSessionHistoryCard(
 
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) "Recolher detalhes" else "Ver eventos detectados",
+                    contentDescription = if (expanded) "Recolher detalhes" else "Ver ruídos detectados",
                     tint = MoonlitGray
                 )
             }
@@ -1303,7 +1497,7 @@ private fun SleepSessionHistoryCard(
             )
 
             Text(
-                text = "Silêncio ${session.quietPercent}% • ${session.snoreCount} ronco(s) • ${session.movementCount} mov. • ${session.noiseCount} ruído(s)",
+                text = "Ronco ${session.snoreCount} • Tosse ${session.coughCount} • Fala ${session.speechCount} • Adverso ${session.displayAdverseCount} (Silêncio ${session.quietPercent}%)",
                 style = MaterialTheme.typography.labelMedium,
                 color = MoonlitGray
             )
@@ -1319,43 +1513,30 @@ private fun SleepSessionHistoryCard(
             AnimatedVisibility(visible = expanded) {
                 Column(
                     modifier = Modifier.padding(top = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Linha do tempo acústica (Base: ${session.avgNoiseFloorDb.toInt()} dB)",
+                        text = "Somente ruídos gerados (silêncios eliminados • base ${session.avgNoiseFloorDb.toInt()} dB)",
                         style = MaterialTheme.typography.labelLarge,
                         color = DawnAmber
                     )
                     if (events.isEmpty()) {
                         Text(
-                            text = "Nenhum evento sonoro significativo acima do ruído base.",
+                            text = "Nenhum ruído importante foi detectado — os trechos silenciosos foram descartados.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MoonlitGray
                         )
                     } else {
-                        events.take(12).forEach { ev ->
-                            val t = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-                                .format(Date(ev.timestampMillis))
-                            val evTint = when (ev.category) {
-                                SleepSoundCategory.RONCO -> DawnAmber
-                                SleepSoundCategory.MOVIMENTO -> HorizonTeal
-                                SleepSoundCategory.RUIDO_AMBIENTE -> DawnCoral
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "$t • ${ev.category.labelPt}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = StarlightWhite
-                                )
-                                Text(
-                                    text = "${ev.peakDb.toInt()} dB (${(ev.durationMillis / 1000.0).let { "%.1fs".format(it) }})",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = evTint
-                                )
-                            }
+                        events.take(20).forEach { ev ->
+                            SleepNoiseEventRow(
+                                category = ev.category,
+                                timestampMillis = ev.timestampMillis,
+                                peakDb = ev.peakDb,
+                                durationMillis = ev.durationMillis,
+                                audioClipPath = ev.audioClipPath,
+                                isPlayingClip = playingClipPath != null && playingClipPath == ev.audioClipPath,
+                                onTogglePlay = { onTogglePlayClip(ev.audioClipPath) }
+                            )
                         }
                     }
                 }

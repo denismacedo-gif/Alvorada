@@ -75,12 +75,12 @@
     <string name="wake_checkin_skip">Fechar</string>
 
     <string name="sleep_audit_title">Auditoria &amp; Indutor do Sono</string>
-    <string name="sleep_audit_subtitle">Análise acústica noturna local e sons científicos por 1 hora para induzir o sono.</string>
+    <string name="sleep_audit_subtitle">Capta apenas ruídos gerados (Ronco, Tosse, Fala e Adverso), eliminando silêncios.</string>
     <string name="sleep_audit_start">Iniciar auditoria do sono</string>
     <string name="sleep_audit_stop">Encerrar e avaliar sono</string>
-    <string name="sleep_audit_mic_permission">Permitir acesso ao microfone para auditar os sons do sono localmente. Nenhum áudio é gravado em arquivo.</string>
+    <string name="sleep_audit_mic_permission">Permitir acesso ao microfone para identificar ruídos noturnos e guardar apenas trechos com som gerado (trechos silenciosos são eliminados).</string>
     <string name="sleep_audit_empty_title">Nenhuma noite auditada ainda</string>
-    <string name="sleep_audit_empty_body">Inicie a auditoria ao deitar para medir a estabilidade acústica do ambiente, roncos e agitação durante a noite.</string>
+    <string name="sleep_audit_empty_body">Inicie a auditoria ao deitar para registrar apenas os ruídos importantes (Ronco, Tosse, Fala ou Adverso), descartando o silêncio.</string>
 
     <string name="inductor_title">Indutor de Sono • Loop de 1h</string>
     <string name="inductor_subtitle">Som limpo e encorpado por 60 min com redução suave nos últimos 30 segundos.</string>

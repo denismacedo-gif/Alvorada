@@ -28,6 +28,8 @@ import com.example.data.WakeSessionEntity
 import com.example.sleep.ActiveSleepAuditState
 import com.example.sleep.SleepAudioMonitorService
 import com.example.sleep.SleepAuditStateBus
+import com.example.sleep.SleepClipPlayer
+import com.example.sleep.SleepClipStorage
 import com.example.sleep.SleepInductorService
 import com.example.sleep.SleepInductorSound
 import com.example.sleep.SleepInductorState
@@ -69,6 +71,9 @@ class AlvoradaViewModel(application: Application) : AndroidViewModel(application
     private val previewPlayer = ProgressiveTonePlayer(appContext)
     private val _previewingSound = MutableStateFlow<SoundProfile?>(null)
     val previewingSound: StateFlow<SoundProfile?> = _previewingSound.asStateFlow()
+
+    private val clipPlayer = SleepClipPlayer()
+    val playingClipPath: StateFlow<String?> = clipPlayer.playingClipPath
 
     private val _alarmVolumeInfo = MutableStateFlow(volumeController.getAlarmVolumeInfo())
     private val _reliabilityStatus = MutableStateFlow(
@@ -277,9 +282,20 @@ class AlvoradaViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun clearSleepAuditHistory() {
+        clipPlayer.stop()
+        SleepClipStorage.deleteAllClips(appContext)
         viewModelScope.launch {
             repository.clearSleepAuditHistory()
         }
+    }
+
+    fun toggleSleepClip(clipPath: String) {
+        stopSoundPreview()
+        clipPlayer.togglePlay(clipPath)
+    }
+
+    fun stopSleepClip() {
+        clipPlayer.stop()
     }
 
     fun toggleSoundPreview(profile: SoundProfile) {
@@ -317,6 +333,7 @@ class AlvoradaViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         previewPlayer.stop()
+        clipPlayer.stop()
         smartwatchBridge.release()
         super.onCleared()
     }

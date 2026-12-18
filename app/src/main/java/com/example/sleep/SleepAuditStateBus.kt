@@ -13,13 +13,19 @@ data class ActiveSleepAuditState(
     val recentDbSamples: List<Float>,
     val quietPercent: Int,
     val snoreCount: Int,
-    val movementCount: Int,
-    val noiseCount: Int,
+    val coughCount: Int = 0,
+    val speechCount: Int = 0,
+    val adverseCount: Int = 0,
+    val movementCount: Int = 0,
+    val noiseCount: Int = 0,
     val recentEvents: List<DetectedSleepSound>,
     val batteryPercent: Int = 100,
     val isCharging: Boolean = false,
     val permissionError: Boolean = false,
-    val hardwareError: Boolean = false
+    val hardwareError: Boolean = false,
+    val isWaitingForInductor: Boolean = false,
+    val inductorSound: SleepInductorSound? = null,
+    val inductorRemainingSeconds: Long = 0L
 )
 
 object SleepAuditStateBus {

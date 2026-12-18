@@ -73,8 +73,21 @@ data class SleepSessionEntity(
     val movementCount: Int,
     val noiseCount: Int,
     val avgNoiseFloorDb: Float,
-    val statusNote: String = ""
+    val statusNote: String = "",
+    val coughCount: Int = 0,
+    val speechCount: Int = 0,
+    val adverseCount: Int = 0
 ) {
+    val displayAdverseCount: Int
+        get() = if (adverseCount > 0 || coughCount > 0 || speechCount > 0) {
+            adverseCount
+        } else {
+            movementCount + noiseCount
+        }
+
+    val totalNoiseEvents: Int
+        get() = snoreCount + coughCount + speechCount + displayAdverseCount
+
     fun formattedDuration(): String {
         val h = durationSeconds / 3600L
         val m = (durationSeconds % 3600L) / 60L
@@ -105,9 +118,9 @@ data class SleepSoundEventEntity(
     val categoryName: String,
     val peakDb: Float,
     val durationMillis: Long,
-    val timestampMillis: Long
+    val timestampMillis: Long,
+    val audioClipPath: String = ""
 ) {
     val category: SleepSoundCategory
-        get() = runCatching { SleepSoundCategory.valueOf(categoryName) }
-            .getOrDefault(SleepSoundCategory.RUIDO_AMBIENTE)
+        get() = SleepSoundCategory.fromStoredName(categoryName)
 }

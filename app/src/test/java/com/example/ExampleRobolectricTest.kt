@@ -86,15 +86,19 @@ class ExampleRobolectricTest {
     fun `sleep sound analyzer classifies acoustic events and scores sleep quality`() {
         assertEquals(
             SleepSoundCategory.RONCO,
-            SleepSoundAnalyzer.classifyAcousticFeatures(peakDb = 62f, lowBandRatio = 0.72f, zcr = 0.08f)
+            SleepSoundAnalyzer.classifyAcousticFeatures(peakDb = 62f, lowBandRatio = 0.72f, midBandRatio = 0.20f, zcr = 0.08f)
         )
         assertEquals(
-            SleepSoundCategory.MOVIMENTO,
-            SleepSoundAnalyzer.classifyAcousticFeatures(peakDb = 58f, lowBandRatio = 0.30f, zcr = 0.28f)
+            SleepSoundCategory.TOSSE,
+            SleepSoundAnalyzer.classifyAcousticFeatures(peakDb = 68f, lowBandRatio = 0.26f, midBandRatio = 0.50f, zcr = 0.16f, crestFactor = 3.6f, durationMillis = 480L)
         )
         assertEquals(
-            SleepSoundCategory.RUIDO_AMBIENTE,
-            SleepSoundAnalyzer.classifyAcousticFeatures(peakDb = 82f, lowBandRatio = 0.45f, zcr = 0.14f)
+            SleepSoundCategory.FALA,
+            SleepSoundAnalyzer.classifyAcousticFeatures(peakDb = 61f, lowBandRatio = 0.36f, midBandRatio = 0.42f, zcr = 0.13f, crestFactor = 2.3f, durationMillis = 1200L)
+        )
+        assertEquals(
+            SleepSoundCategory.ADVERSO,
+            SleepSoundAnalyzer.classifyAcousticFeatures(peakDb = 78f, lowBandRatio = 0.15f, midBandRatio = 0.25f, zcr = 0.32f, crestFactor = 5.2f, durationMillis = 320L)
         )
 
         val goodEval = SleepSoundAnalyzer.evaluateSleepQuality(

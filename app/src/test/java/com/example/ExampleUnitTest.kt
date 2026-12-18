@@ -63,48 +63,103 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `sleep sound analyzer detects low-frequency snore frames and scores quality`() {
+    fun `sleep sound analyzer detects ronco tosse fala adverso discards silence and trims clips`() {
         assertEquals(
             SleepSoundCategory.RONCO,
-            SleepSoundAnalyzer.classifyAcousticFeatures(peakDb = 62f, lowBandRatio = 0.72f, zcr = 0.08f)
+            SleepSoundAnalyzer.classifyAcousticFeatures(
+                peakDb = 62f,
+                lowBandRatio = 0.72f,
+                midBandRatio = 0.20f,
+                zcr = 0.08f,
+                crestFactor = 2.1f,
+                durationMillis = 900L
+            )
         )
         assertEquals(
-            SleepSoundCategory.MOVIMENTO,
-            SleepSoundAnalyzer.classifyAcousticFeatures(peakDb = 58f, lowBandRatio = 0.30f, zcr = 0.28f)
+            SleepSoundCategory.TOSSE,
+            SleepSoundAnalyzer.classifyAcousticFeatures(
+                peakDb = 68f,
+                lowBandRatio = 0.26f,
+                midBandRatio = 0.50f,
+                zcr = 0.16f,
+                crestFactor = 3.6f,
+                durationMillis = 480L
+            )
         )
         assertEquals(
-            SleepSoundCategory.RUIDO_AMBIENTE,
-            SleepSoundAnalyzer.classifyAcousticFeatures(peakDb = 82f, lowBandRatio = 0.45f, zcr = 0.14f)
+            SleepSoundCategory.FALA,
+            SleepSoundAnalyzer.classifyAcousticFeatures(
+                peakDb = 61f,
+                lowBandRatio = 0.36f,
+                midBandRatio = 0.42f,
+                zcr = 0.13f,
+                crestFactor = 2.3f,
+                durationMillis = 1200L
+            )
+        )
+        assertEquals(
+            SleepSoundCategory.ADVERSO,
+            SleepSoundAnalyzer.classifyAcousticFeatures(
+                peakDb = 78f,
+                lowBandRatio = 0.15f,
+                midBandRatio = 0.25f,
+                zcr = 0.32f,
+                crestFactor = 5.2f,
+                durationMillis = 320L
+            )
         )
 
-        // Feed real synthetic 180 Hz PCM burst (simulating snore) followed by silence
+        assertEquals(SleepSoundCategory.ADVERSO, SleepSoundCategory.fromStoredName("MOVIMENTO"))
+        assertEquals(SleepSoundCategory.ADVERSO, SleepSoundCategory.fromStoredName("RUIDO_AMBIENTE"))
+
+        // Feed quiet background & faint unimportant noise (~40 dB) -> must discard completely
         val analyzer = SleepSoundAnalyzer(sampleRate = 16000)
+        val quietFrame = ShortArray(2048) { 10 }
+        val faintHumFrame = ShortArray(2048) { i ->
+            (sin(2.0 * PI * 180.0 * i / 16000.0) * 140.0).toInt().toShort()
+        }
+        analyzer.analyzeFrame(quietFrame, quietFrame.size, 500L)
+        val (humAnalysis, humEvent) = analyzer.analyzeFrame(faintHumFrame, faintHumFrame.size, 700L)
+        assertTrue("Unimportant faint noise should be treated as quiet", humAnalysis.isQuiet)
+        assertEquals(null, humEvent)
+
+        // Feed real synthetic 180 Hz PCM burst (simulating snore) followed by silence
         val snoreFrame = ShortArray(2048) { i ->
             (sin(2.0 * PI * 180.0 * i / 16000.0) * 6000.0).toInt().toShort()
         }
-        val quietFrame = ShortArray(2048) { 10 }
 
         analyzer.analyzeFrame(quietFrame, quietFrame.size, 1000L)
         analyzer.analyzeFrame(snoreFrame, snoreFrame.size, 1200L)
         analyzer.analyzeFrame(snoreFrame, snoreFrame.size, 1400L)
         val (_, detected) = analyzer.analyzeFrame(quietFrame, quietFrame.size, 3000L)
 
-        assertNotNull("Analyzer should emit event after snore burst ends", detected)
+        assertNotNull("Analyzer should emit event after significant snore burst ends", detected)
         assertEquals(SleepSoundCategory.RONCO, detected?.category)
+
+        val trimmedPcm = analyzer.consumeLastTrimmedPcm()
+        assertNotNull("Trimmed noise-only PCM should be captured for the detected burst", trimmedPcm)
+        assertTrue("Trimmed PCM should stay compact (burst + tiny padding only)", trimmedPcm!!.size in 4096..14000)
+
+        val tempWav = java.io.File.createTempFile("alvorada_test_clip", ".wav")
+        try {
+            assertTrue(com.example.sleep.SleepClipStorage.writeWavMono16Bit(tempWav, trimmedPcm, 16000))
+            assertEquals(44L + trimmedPcm.size * 2L, tempWav.length())
+        } finally {
+            tempWav.delete()
+        }
 
         val goodEval = SleepSoundAnalyzer.evaluateSleepQuality(
             durationSeconds = 7 * 3600L,
             quietRatio = 0.96f,
-            snoreCount = 2,
-            movementCount = 4,
-            noiseCount = 0
+            snoreCount = 2
         )
         val poorEval = SleepSoundAnalyzer.evaluateSleepQuality(
             durationSeconds = 5 * 3600L,
             quietRatio = 0.48f,
-            snoreCount = 40,
-            movementCount = 30,
-            noiseCount = 25
+            snoreCount = 20,
+            coughCount = 15,
+            speechCount = 10,
+            adverseCount = 20
         )
         assertTrue("Good sleep should score >= 85", goodEval.score >= 85)
         assertTrue("Poor sleep should score lower than good sleep", poorEval.score < goodEval.score)
